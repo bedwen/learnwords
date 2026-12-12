@@ -105,6 +105,7 @@ function migrateColumns(db: Database.Database): void {
   }
   db.exec('CREATE INDEX IF NOT EXISTS idx_words_sync_id ON words(sync_id);');
   db.exec('CREATE INDEX IF NOT EXISTS idx_words_deleted_at ON words(deleted_at);');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_words_word_nocase_active ON words(word COLLATE NOCASE) WHERE deleted_at IS NULL;');
 
   const wordsWithoutSync = db.prepare('SELECT id FROM words WHERE sync_id IS NULL').all() as { id: string }[];
   if (wordsWithoutSync.length > 0) {
