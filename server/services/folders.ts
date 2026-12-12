@@ -18,6 +18,8 @@ export interface FolderListResult {
   ungroupedCount: number;
 }
 
+const WORD_ID_CHUNK_SIZE = 900;
+
 export class FolderService {
   /**
    * List all folders with word counts, plus the ungrouped word count.
@@ -182,7 +184,8 @@ export class FolderService {
   }
 
   /**
-   * Batch-fetch folder IDs for a list of words (or all words if omitted) in a single query.
+   * Batch-fetch folder IDs for a list of words (or all words if omitted).
+   * Pushes wordIds filtering into SQL with chunking to stay below SQLite's bind-parameter limit.
    * Excludes soft-deleted folders.
    */
   static getWordFolderIdsMap(wordIds?: string[]): Map<string, string[]> {
@@ -192,22 +195,39 @@ export class FolderService {
     }
 
     const db = getDatabase();
-    const allowedIds = wordIds ? new Set(wordIds) : null;
-    const rows = db.prepare(`
-      SELECT wf.word_id, wf.folder_id
-      FROM word_folders wf
-      JOIN folders f ON wf.folder_id = f.id
-      WHERE f.deleted_at IS NULL
-    `).all() as { word_id: string; folder_id: string }[];
-
-    for (const row of rows) {
-      if (allowedIds && !allowedIds.has(row.word_id)) continue;
-      const existing = folderMap.get(row.word_id);
-      if (existing) {
-        existing.push(row.folder_id);
-      } else {
-        folderMap.set(row.word_id, [row.folder_id]);
+    const appendRows = (rows: { word_id: string; folder_id: string }[]) => {
+      for (const row of rows) {
+        const existing = folderMap.get(row.word_id);
+        if (existing) {
+          existing.push(row.folder_id);
+        } else {
+          folderMap.set(row.word_id, [row.folder_id]);
+        }
       }
+    };
+
+    if (!wordIds) {
+      const rows = db.prepare(`
+        SELECT wf.word_id, wf.folder_id
+        FROM word_folders wf
+        JOIN folders f ON wf.folder_id = f.id
+        WHERE f.deleted_at IS NULL
+      `).all() as { word_id: string; folder_id: string }[];
+      appendRows(rows);
+      return folderMap;
+    }
+
+    const uniqueWordIds = Array.from(new Set(wordIds));
+    for (let i = 0; i < uniqueWordIds.length; i += WORD_ID_CHUNK_SIZE) {
+      const chunk = uniqueWordIds.slice(i, i + WORD_ID_CHUNK_SIZE);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const rows = db.prepare(`
+        SELECT wf.word_id, wf.folder_id
+        FROM word_folders wf
+        JOIN folders f ON wf.folder_id = f.id
+        WHERE f.deleted_at IS NULL AND wf.word_id IN (${placeholders})
+      `).all(...chunk) as { word_id: string; folder_id: string }[];
+      appendRows(rows);
     }
 
     return folderMap;
