@@ -7,6 +7,7 @@ import { SyncService } from '../server/services/sync';
 import { WordService } from '../server/services/words';
 import { FolderService } from '../server/services/folders';
 import { StudyService } from '../server/services/study';
+import { LearningEngine } from '../src/learning/learningEngine';
 import { createApp } from '../server/app';
 import {
   LocalRepository,
@@ -399,6 +400,100 @@ describe('LAN Peer Sync & Smart Merge', () => {
       const afterJunctions = db.prepare('SELECT * FROM word_folders WHERE folder_id = ?').all(folder.id);
       expect(afterJunctions).toHaveLength(0);
       expect(serverBundle.word_folders).toHaveLength(0);
+    });
+
+    it('skips replay for unchanged words while replaying dirty, missing-state, and count-mismatched words', () => {
+      const cleanWord = WordService.createWord({
+        word: 'clean_word',
+        meaning: 'no new reviews',
+        level: 'B1',
+      });
+      const dirtyWord = WordService.createWord({
+        word: 'dirty_word',
+        meaning: 'receives a new review',
+        level: 'B2',
+      });
+      const missingStateWord = WordService.createWord({
+        word: 'missing_state_word',
+        meaning: 'learning_states row deleted',
+        level: 'C1',
+      });
+      const mismatchedWord = WordService.createWord({
+        word: 'mismatched_word',
+        meaning: 'stale review_count',
+        level: 'C2',
+      });
+
+      StudyService.processReview(cleanWord.id, 'good');
+      StudyService.processReview(dirtyWord.id, 'good');
+      StudyService.processReview(missingStateWord.id, 'good');
+      StudyService.processReview(mismatchedWord.id, 'good');
+
+      // Set sentence_* columns on cleanWord to verify they remain intact
+      db.prepare(`
+        UPDATE learning_states
+        SET sentence_mastery = 3,
+            sentence_interval_step = 4,
+            sentence_next_review = '2026-09-01T00:00:00.000Z',
+            sentence_last_reviewed = '2026-08-01T00:00:00.000Z'
+        WHERE word_id = ?
+      `).run(cleanWord.id);
+
+      // Remove learning_states row for missingStateWord
+      db.prepare('DELETE FROM learning_states WHERE word_id = ?').run(missingStateWord.id);
+
+      // Set stale review_count on mismatchedWord
+      db.prepare('UPDATE learning_states SET review_count = 42 WHERE word_id = ?').run(mismatchedWord.id);
+
+      const incomingBundle: SyncBundle = {
+        version: 1,
+        deviceId: 'remote-mobile',
+        exportedAt: new Date().toISOString(),
+        words: [],
+        folders: [],
+        word_folders: [],
+        review_history: [
+          {
+            id: 'rev-dirty-new',
+            sync_id: 'sync-rev-dirty-new',
+            word_id: dirtyWord.id,
+            rating: 'easy',
+            mastery_before: 1,
+            mastery_after: 2,
+            interval_step_before: 1,
+            interval_step_after: 3,
+            reviewed_at: '2026-08-15T10:00:00.000Z',
+          },
+        ],
+      };
+
+      const replaySpy = vi.spyOn(LearningEngine, 'replayHistory');
+      try {
+        const { result } = SyncService.mergeSyncBundle(incomingBundle);
+        expect(result.success).toBe(true);
+        expect(result.reviewsMerged).toBe(1);
+        // Only dirtyWord, missingStateWord, and mismatchedWord should be replayed; cleanWord skipped
+        expect(replaySpy).toHaveBeenCalledTimes(3);
+      } finally {
+        replaySpy.mockRestore();
+      }
+
+      const cleanRow = db.prepare('SELECT * FROM learning_states WHERE word_id = ?').get(cleanWord.id) as any;
+      expect(cleanRow.review_count).toBe(1);
+      expect(cleanRow.sentence_mastery).toBe(3);
+      expect(cleanRow.sentence_interval_step).toBe(4);
+      expect(cleanRow.sentence_next_review).toBe('2026-09-01T00:00:00.000Z');
+      expect(cleanRow.sentence_last_reviewed).toBe('2026-08-01T00:00:00.000Z');
+
+      const dirtyRow = db.prepare('SELECT * FROM learning_states WHERE word_id = ?').get(dirtyWord.id) as any;
+      expect(dirtyRow.review_count).toBe(2);
+
+      const missingRow = db.prepare('SELECT * FROM learning_states WHERE word_id = ?').get(missingStateWord.id) as any;
+      expect(missingRow).toBeDefined();
+      expect(missingRow.review_count).toBe(1);
+
+      const mismatchedRow = db.prepare('SELECT * FROM learning_states WHERE word_id = ?').get(mismatchedWord.id) as any;
+      expect(mismatchedRow.review_count).toBe(1);
     });
   });
 

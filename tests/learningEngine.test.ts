@@ -138,4 +138,82 @@ describe('LearningEngine', () => {
       expect(result.mastery).toBe(3); // Stays Strong
     });
   });
+
+  describe('Linear Replay Equivalence (replayHistory)', () => {
+    function createRng(seed: number) {
+      let s = seed >>> 0;
+      return () => {
+        s = (s * 1664525 + 1013904223) >>> 0;
+        return s / 0x100000000;
+      };
+    }
+
+    it('returns null for empty review history', () => {
+      expect(LearningEngine.replayHistory([])).toBeNull();
+    });
+
+    it('matches step-by-step processReview bit-for-bit across 100 randomized review histories', () => {
+      const ratings: ReviewRating[] = ['again', 'hard', 'good', 'easy'];
+      const rng = createRng(20260401);
+
+      for (let trial = 0; trial < 100; trial++) {
+        const length = 1 + Math.floor(rng() * 50);
+        const history: ReviewHistoryRecord[] = [];
+        let currentMs = Date.UTC(2025, 0, 1, 8, 0, 0) + trial * 86400_000;
+
+        for (let i = 0; i < length; i++) {
+          // Mix same-day reviews (35%) and multi-day gaps (65%)
+          const sameDay = rng() < 0.35;
+          currentMs += sameDay
+            ? Math.floor(rng() * 3600_000) + 60_000
+            : (1 + Math.floor(rng() * 5)) * 86400_000 + Math.floor(rng() * 3600_000);
+
+          // Bias ratings across trials to exercise mastery promotion and regressions
+          const r = rng();
+          let rating: ReviewRating;
+          if (trial % 4 === 0) {
+            rating = r < 0.15 ? 'again' : r < 0.25 ? 'hard' : r < 0.7 ? 'good' : 'easy';
+          } else {
+            rating = ratings[Math.floor(r * ratings.length)];
+          }
+
+          history.push({
+            rating,
+            reviewed_at: new Date(currentMs).toISOString(),
+          });
+        }
+
+        // Reference step-by-step processReview loop
+        let refState = getMockState(0, 0);
+        const prior: ReviewHistoryRecord[] = [];
+        for (const rev of history) {
+          const res = LearningEngine.processReview(refState, prior, rev.rating, rev.reviewed_at);
+          const isCorrect = rev.rating === 'good' || rev.rating === 'easy';
+          refState = {
+            ...refState,
+            mastery: res.mastery,
+            interval_step: res.interval_step,
+            next_review: res.next_review,
+            last_reviewed: rev.reviewed_at,
+            review_count: refState.review_count + 1,
+            correct_count: refState.correct_count + (isCorrect ? 1 : 0),
+            wrong_count: refState.wrong_count + (isCorrect ? 0 : 1),
+            consecutive_correct: isCorrect ? refState.consecutive_correct + 1 : 0,
+          };
+          prior.push(rev);
+        }
+
+        const linear = LearningEngine.replayHistory(history);
+        expect(linear).not.toBeNull();
+        expect(linear!.mastery).toBe(refState.mastery);
+        expect(linear!.interval_step).toBe(refState.interval_step);
+        expect(linear!.next_review).toBe(refState.next_review);
+        expect(linear!.last_reviewed).toBe(refState.last_reviewed);
+        expect(linear!.review_count).toBe(refState.review_count);
+        expect(linear!.correct_count).toBe(refState.correct_count);
+        expect(linear!.wrong_count).toBe(refState.wrong_count);
+        expect(linear!.consecutive_correct).toBe(refState.consecutive_correct);
+      }
+    });
+  });
 });

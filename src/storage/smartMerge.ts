@@ -245,10 +245,12 @@ export function mergeReviews(
 ): {
   merged: LocalReviewHistoryRecord[];
   added: number;
+  affectedWordIds: Set<string>;
 } {
   const existingSyncIds = new Set<string>();
   const existingKeys = new Set<string>();
   const merged: LocalReviewHistoryRecord[] = [];
+  const affectedWordIds = new Set<string>();
 
   for (const r of localReviews) {
     if (r.sync_id) {
@@ -278,12 +280,14 @@ export function mergeReviews(
       id: r.id || generateSyncId(),
       sync_id: reviewSyncId,
     });
+    affectedWordIds.add(r.word_id);
     added++;
   }
 
   return {
     merged,
     added,
+    affectedWordIds,
   };
 }
 
@@ -401,48 +405,36 @@ export function harmonizeWordLearningState(
     };
   }
 
-  // Sort chronological
-  const sorted = [...reviews].sort((a, b) => a.reviewed_at.localeCompare(b.reviewed_at));
+  // Check whether reviews are already in non-decreasing reviewed_at order in O(R)
+  let isSorted = true;
+  for (let i = 1; i < reviews.length; i++) {
+    if (reviews[i - 1].reviewed_at.localeCompare(reviews[i].reviewed_at) > 0) {
+      isSorted = false;
+      break;
+    }
+  }
+  const sorted = isSorted
+    ? reviews
+    : [...reviews].sort((a, b) => a.reviewed_at.localeCompare(b.reviewed_at));
 
-  let state: LearningState = {
+  const replay = LearningEngine.replayHistory(sorted)!;
+
+  return {
     id: existingState?.id || generateSyncId(),
     word_id: word.id,
-    mastery: 0,
-    interval_step: 0,
-    next_review: word.created_at || sorted[0].reviewed_at,
-    last_reviewed: null,
-    review_count: 0,
-    correct_count: 0,
-    wrong_count: 0,
-    consecutive_correct: 0,
+    mastery: replay.mastery,
+    interval_step: replay.interval_step,
+    next_review: replay.next_review,
+    last_reviewed: replay.last_reviewed,
+    review_count: replay.review_count,
+    correct_count: replay.correct_count,
+    wrong_count: replay.wrong_count,
+    consecutive_correct: replay.consecutive_correct,
     sentence_mastery: existingState?.sentence_mastery ?? 0,
     sentence_interval_step: existingState?.sentence_interval_step ?? 0,
     sentence_next_review: existingState?.sentence_next_review ?? (word.created_at || sorted[0].reviewed_at),
     sentence_last_reviewed: existingState?.sentence_last_reviewed ?? null,
   };
-
-  const priorHistory: { rating: any; reviewed_at: string }[] = [];
-
-  for (const rev of sorted) {
-    const res = LearningEngine.processReview(state, priorHistory, rev.rating, rev.reviewed_at);
-    const isCorrect = rev.rating === 'good' || rev.rating === 'easy';
-
-    state = {
-      ...state,
-      mastery: res.mastery,
-      interval_step: res.interval_step,
-      next_review: res.next_review,
-      last_reviewed: rev.reviewed_at,
-      review_count: state.review_count + 1,
-      correct_count: state.correct_count + (isCorrect ? 1 : 0),
-      wrong_count: state.wrong_count + (isCorrect ? 0 : 1),
-      consecutive_correct: isCorrect ? state.consecutive_correct + 1 : 0,
-    };
-
-    priorHistory.push({ rating: rev.rating, reviewed_at: rev.reviewed_at });
-  }
-
-  return state;
 }
 
 /**
@@ -551,12 +543,15 @@ export async function executeSmartMerge(
 
   const filteredReviews = reviewMerge.merged.filter((r) => validWordIds.has(r.word_id));
 
-  // 8. Harmonize learning states for all words
+  // 8. Harmonize learning states only for dirty, missing, or count-mismatched words
   const reviewsByWord = new Map<string, LocalReviewHistoryRecord[]>();
   for (const rev of filteredReviews) {
-    const list = reviewsByWord.get(rev.word_id) || [];
+    let list = reviewsByWord.get(rev.word_id);
+    if (!list) {
+      list = [];
+      reviewsByWord.set(rev.word_id, list);
+    }
     list.push(rev);
-    reviewsByWord.set(rev.word_id, list);
   }
 
   const localStateMap = new Map<string, LearningState>();
@@ -566,13 +561,19 @@ export async function executeSmartMerge(
 
   const harmonizedStates: LearningState[] = [];
   for (const word of wordMerge.merged) {
+    const existingState = localStateMap.get(word.id);
     const wordReviews = reviewsByWord.get(word.id) || [];
-    const state = harmonizeWordLearningState(
-      word,
-      localStateMap.get(word.id),
-      wordReviews
-    );
-    harmonizedStates.push(state);
+    if (
+      !existingState ||
+      reviewMerge.affectedWordIds.has(word.id) ||
+      existingState.review_count !== wordReviews.length
+    ) {
+      harmonizedStates.push(
+        harmonizeWordLearningState(word, existingState, wordReviews)
+      );
+    } else {
+      harmonizedStates.push(existingState);
+    }
   }
 
   // Ensure stale word_folders and orphaned reviews are removed from IndexedDB
