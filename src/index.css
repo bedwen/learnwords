@@ -21,7 +21,7 @@
   --secondary-foreground: 45 50 48;
 
   --muted: 240 237 230;
-  --muted-foreground: 110 112 106;
+  --muted-foreground: 100 102 96;
 
   --accent: 233 240 236;
   --accent-foreground: 36 66 56;
@@ -33,11 +33,11 @@
   --input: 228 223 213;
   --ring: 59 122 102;
 
-  /* SRS recall rating tokens */
-  --recall-again: 196 98 74;
-  --recall-hard: 196 139 55;
-  --recall-good: 59 130 102;
-  --recall-easy: 72 115 156;
+  /* SRS recall rating tokens (WCAG AA >= 4.5:1 on tinted Warm Vellum surfaces) */
+  --recall-again: 164 72 50;
+  --recall-hard: 143 94 24;
+  --recall-good: 40 106 80;
+  --recall-easy: 52 94 134;
 
   /* Legacy variable mapping for full backwards compatibility */
   --color-background: var(--background);
@@ -98,8 +98,8 @@
   --input: 46 52 49;
   --ring: 116 178 154;
 
-  /* SRS recall rating tokens */
-  --recall-again: 212 114 90;
+  /* SRS recall rating tokens (WCAG AA >= 4.5:1 on tinted Nocturnal Slate surfaces) */
+  --recall-again: 226 132 108;
   --recall-hard: 218 160 84;
   --recall-good: 116 178 154;
   --recall-easy: 134 175 212;
@@ -136,6 +136,7 @@ select option {
 html,
 body {
   overscroll-behavior-y: none;
+  overflow-x: clip;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   user-select: none;
@@ -160,7 +161,12 @@ textarea {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .transition-transform {
-    transition: none !important;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

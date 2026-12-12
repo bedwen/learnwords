@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, GraduationCap, Plus, Trash2 } from 'lucide-react';
 import { WordWithState, Folder, FolderListResponse, CEFRLevel } from '../types';
 import {
@@ -49,9 +49,15 @@ function getErrorMessage(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
 }
 
+const VALID_CEFR_LEVELS = new Set<string>(['A1', 'A2', 'B1', 'B2', 'C1', 'C2']);
+
 export function Words() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const toast = useToast();
+
+  const initialUrlLevel = searchParams.get('level');
+  const validInitialLevel = initialUrlLevel && VALID_CEFR_LEVELS.has(initialUrlLevel) ? initialUrlLevel : '';
 
   // Folder data
   const cachedFolders = getCached<FolderListResponse>('folders_list');
@@ -60,9 +66,9 @@ export function Words() {
   const [trashCount, setTrashCount] = useState(0);
   const [foldersLoading, setFoldersLoading] = useState(!cachedFolders);
 
-  // Current view: null = folder grid, string = specific folder ID, 'ungrouped' = ungrouped, 'trash' = trash bin
-  const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
-  const [activeFolderName, setActiveFolderName] = useState('');
+  // Current view: null = folder grid, 'all' = all words (e.g. from CEFR filter), string = specific folder ID, 'ungrouped' = ungrouped, 'trash' = trash bin
+  const [activeFolderId, setActiveFolderId] = useState<string | null>(validInitialLevel ? 'all' : null);
+  const [activeFolderName, setActiveFolderName] = useState(validInitialLevel ? 'All Words' : '');
 
   // Word data (Layer 2)
   const [words, setWords] = useState<WordWithState[]>([]);
@@ -72,8 +78,18 @@ export function Words() {
   // Filters (Layer 2)
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [level, setLevel] = useState('');
+  const [level, setLevel] = useState(validInitialLevel);
   const [status, setStatus] = useState('');
+
+  // Sync with ?level= query parameter (e.g. navigating from Home CEFR Progression)
+  useEffect(() => {
+    const urlLevel = searchParams.get('level');
+    if (urlLevel && VALID_CEFR_LEVELS.has(urlLevel)) {
+      setActiveFolderId('all');
+      setActiveFolderName('All Words');
+      setLevel(urlLevel);
+    }
+  }, [searchParams]);
 
   // Debounce search input only
   useEffect(() => {
@@ -149,7 +165,7 @@ export function Words() {
           search: debouncedSearch,
           level,
           status,
-          folderId: activeFolderId,
+          folderId: activeFolderId === 'all' ? undefined : activeFolderId,
         });
         setWords(data);
       }
@@ -194,6 +210,9 @@ export function Words() {
 
   // Navigation handlers
   const openFolder = (folderId: string, folderName: string) => {
+    if (searchParams.has('level')) {
+      setSearchParams({}, { replace: true });
+    }
     setActiveFolderId(folderId);
     setActiveFolderName(folderName);
     setSearch('');
@@ -204,8 +223,12 @@ export function Words() {
   };
 
   const goBack = () => {
+    if (searchParams.has('level')) {
+      setSearchParams({}, { replace: true });
+    }
     setActiveFolderId(null);
     setActiveFolderName('');
+    setLevel('');
     setWords([]);
     clearSelection();
     fetchFolders();
@@ -290,7 +313,11 @@ export function Words() {
     setSelectedWordIds(allSelected ? new Set() : new Set(words.map((w) => w.id)));
   };
 
-  const isRealFolder = activeFolderId !== null && activeFolderId !== 'ungrouped' && activeFolderId !== 'trash';
+  const isRealFolder =
+    activeFolderId !== null &&
+    activeFolderId !== 'ungrouped' &&
+    activeFolderId !== 'trash' &&
+    activeFolderId !== 'all';
   const isTrash = activeFolderId === 'trash';
   const addTargetFolders = folders.filter((f) => f.id !== activeFolderId);
 
@@ -470,7 +497,12 @@ export function Words() {
   };
 
   const getPreSelectedFolderIds = (): string[] => {
-    if (activeFolderId && activeFolderId !== 'ungrouped' && activeFolderId !== 'trash') {
+    if (
+      activeFolderId &&
+      activeFolderId !== 'ungrouped' &&
+      activeFolderId !== 'trash' &&
+      activeFolderId !== 'all'
+    ) {
       return [activeFolderId];
     }
     return [];
@@ -493,22 +525,24 @@ export function Words() {
         />
       ) : (
         /* Layer 2: Folder / Trash Contents */
-        <div className={`py-8 space-y-6 ${selectedWordIds.size > 0 ? 'pb-32' : ''}`}>
+        <div className={`space-y-5 ${selectedWordIds.size > 0 ? 'pb-36 md:pb-24' : ''}`}>
           {/* Top Bar */}
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-            <div className="flex items-center gap-3">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 pb-4 border-b border-border">
+            <div className="flex items-center gap-2.5">
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={goBack}
-                className="gap-1.5 text-muted-foreground hover:text-foreground h-9 px-2.5"
+                className="gap-1.5 text-muted-foreground hover:text-foreground -ml-2 px-2.5"
               >
                 <ArrowLeft className="h-4 w-4" />
                 <span>Folders</span>
               </Button>
               <div className="h-5 w-px bg-border hidden sm:block" />
               <div>
-                <h1 className="text-2xl font-bold tracking-tight text-foreground">{activeFolderName}</h1>
+                <h1 className="font-serif text-2xl sm:text-3xl font-medium tracking-tight text-foreground">
+                  {activeFolderName}
+                </h1>
                 {isTrash && (
                   <p className="text-xs text-muted-foreground mt-0.5">
                     Deleted words are kept here. Restore them anytime or permanently delete them.
@@ -516,13 +550,13 @@ export function Words() {
                 )}
               </div>
             </div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 w-full sm:w-auto">
               {isTrash ? (
                 words.length > 0 && (
                   <Button
                     id="empty-trash-btn"
                     variant="danger"
-                    className="gap-1.5"
+                    className="w-full sm:w-auto gap-1.5"
                     onClick={() => setIsEmptyTrashOpen(true)}
                   >
                     <Trash2 className="h-4 w-4" />
@@ -533,13 +567,19 @@ export function Words() {
                 <>
                   <Button
                     variant="secondary"
-                    className="gap-1.5"
-                    onClick={() => navigate(activeFolderId ? `/study?folderId=${activeFolderId}` : '/study')}
+                    className="flex-1 sm:flex-initial gap-1.5"
+                    onClick={() =>
+                      navigate(
+                        activeFolderId && activeFolderId !== 'all'
+                          ? `/study?folderId=${activeFolderId}`
+                          : '/study'
+                      )
+                    }
                   >
                     <GraduationCap className="h-4 w-4" />
-                    <span>Study Folder</span>
+                    <span>{activeFolderId === 'all' ? 'Study Words' : 'Study Folder'}</span>
                   </Button>
-                  <Button onClick={handleAddWordClick} className="gap-1.5 shadow-sm">
+                  <Button onClick={handleAddWordClick} className="flex-1 sm:flex-initial gap-1.5">
                     <Plus className="h-4 w-4" />
                     <span>Add Word</span>
                   </Button>
@@ -563,7 +603,7 @@ export function Words() {
             words={words}
             loading={wordsLoading}
             error={error}
-            isUngrouped={activeFolderId === 'ungrouped'}
+            isUngrouped={activeFolderId === 'ungrouped' || activeFolderId === 'all'}
             isTrash={isTrash}
             selectedWordIds={selectedWordIds}
             onToggleSelect={handleToggleSelect}
@@ -609,18 +649,18 @@ export function Words() {
       <Modal
         isOpen={isDeleteWordOpen}
         onClose={() => setIsDeleteWordOpen(false)}
-        title="Delete Word"
+        title="Move Word to Trash"
       >
         <div className="space-y-6">
-          <p className="text-surface-600">
-            Are you sure you want to delete <strong>{deletingWord?.word}</strong> and its entire study history? This action cannot be undone.
+          <p className="text-sm text-muted-foreground leading-relaxed">
+            Move <strong className="text-foreground">{deletingWord?.word}</strong> to the Trash Bin? Its study history will be preserved and you can restore it anytime from the Trash Bin.
           </p>
           <div className="flex justify-end gap-3">
             <Button variant="secondary" onClick={() => setIsDeleteWordOpen(false)}>
               Cancel
             </Button>
             <Button variant="danger" onClick={confirmDeleteWord}>
-              Delete
+              Move to Trash
             </Button>
           </div>
         </div>
@@ -664,18 +704,18 @@ export function Words() {
       <Modal
         isOpen={isBatchDeleteOpen}
         onClose={() => setIsBatchDeleteOpen(false)}
-        title="Delete Words"
+        title="Move Words to Trash"
       >
         <div className="space-y-6">
-          <p className="text-surface-600">
-            Are you sure you want to permanently delete <strong>{pluralizeWords(selectedWordIds.size)}</strong> and their entire study history? This action cannot be undone.
+          <p className="text-sm text-muted-foreground leading-relaxed">
+            Move <strong className="text-foreground">{pluralizeWords(selectedWordIds.size)}</strong> to the Trash Bin? Their study history will be preserved and you can restore them anytime from the Trash Bin.
           </p>
           <div className="flex justify-end gap-3">
             <Button variant="secondary" onClick={() => setIsBatchDeleteOpen(false)} disabled={batchBusy}>
               Cancel
             </Button>
             <Button id="batch-delete-confirm" variant="danger" onClick={confirmBatchDelete} disabled={batchBusy}>
-              Delete {pluralizeWords(selectedWordIds.size)}
+              Move {pluralizeWords(selectedWordIds.size)} to Trash
             </Button>
           </div>
         </div>

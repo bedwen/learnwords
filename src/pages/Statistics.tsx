@@ -1,11 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  Target,
-  CheckCircle2,
-  History,
-  AlertTriangle,
-  BookOpen,
-} from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
 import { DetailedStats } from '../types';
 import { getDetailedStats } from '../api/home';
 import { getCached, setCached } from '../api/cache';
@@ -36,16 +30,12 @@ export function Statistics() {
 
   if (loading && !stats) {
     return (
-      <div className="py-6 max-w-5xl mx-auto space-y-6 animate-pulse">
-        <div className="h-10 w-48 bg-card rounded-lg border border-border" />
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-28 bg-card rounded-xl border border-border" />
-          ))}
-        </div>
+      <div className="max-w-5xl mx-auto space-y-6 animate-pulse">
+        <div className="h-10 w-56 bg-card rounded-lg border border-border" />
+        <div className="h-28 bg-card rounded-2xl border border-border" />
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="h-72 bg-card rounded-xl border border-border" />
-          <div className="h-72 bg-card rounded-xl border border-border" />
+          <div className="h-72 bg-card rounded-2xl border border-border" />
+          <div className="h-72 bg-card rounded-2xl border border-border" />
         </div>
       </div>
     );
@@ -69,97 +59,62 @@ export function Statistics() {
     }
   };
 
-  const getLevelProgressColor = (level: string) => {
-    switch (level) {
-      case 'A1': return 'bg-rose-400';
-      case 'A2': return 'bg-red-500';
-      case 'B1': return 'bg-sky-500';
-      case 'B2': return 'bg-blue-600';
-      case 'C1': return 'bg-emerald-500';
-      case 'C2': return 'bg-emerald-700';
-      default: return 'bg-primary';
-    }
-  };
-
   return (
-    <div className="py-4 max-w-5xl mx-auto space-y-8">
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+    <div className="max-w-5xl mx-auto space-y-6 sm:space-y-8">
+      {/* Editorial Header */}
+      <div className="pb-4 border-b border-border">
+        <h1 className="font-serif text-2xl sm:text-3xl font-medium tracking-tight text-foreground">
           Learning Statistics
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Detailed metrics, retention rates, and vocabulary development overview
+          Retention accuracy, proficiency distribution, and review history
         </p>
       </div>
 
-      {/* KPI Metrics */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+      {/* Unified Editorial Summary Ledger */}
+      <Card className="p-5 sm:p-6">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 sm:gap-6 sm:divide-x sm:divide-border">
+          <div className="space-y-1">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
               Total Vocabulary
-            </CardTitle>
-            <BookOpen className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-foreground">{stats.totalWords.toLocaleString()}</div>
-            <p className="text-xs text-muted-foreground mt-1">Registered words</p>
-          </CardContent>
-        </Card>
+            </p>
+            <p className="text-2xl sm:text-3xl font-semibold text-foreground tabular-nums">
+              {stats.totalWords.toLocaleString()}
+            </p>
+            <p className="text-xs text-muted-foreground">Registered words</p>
+          </div>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          <div className="space-y-1 sm:pl-6">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
               Total Reviews
-            </CardTitle>
-            <History className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-foreground">{stats.totalReviews.toLocaleString()}</div>
-            <p className="text-xs text-muted-foreground mt-1">Flashcard submissions</p>
-          </CardContent>
-        </Card>
+            </p>
+            <p className="text-2xl sm:text-3xl font-semibold text-foreground tabular-nums">
+              {stats.totalReviews.toLocaleString()}
+            </p>
+            <p className="text-xs text-muted-foreground">Completed retrievals</p>
+          </div>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          <div className="space-y-1 sm:pl-6">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
               Review Accuracy
-            </CardTitle>
-            <Target className="h-4 w-4 text-blue-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-foreground">{stats.accuracy}%</div>
-            <p className="text-xs text-muted-foreground mt-1">
-              {stats.totalCorrect} correct · {stats.totalWrong} failed
             </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-              Correct Ratio
-            </CardTitle>
-            <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-              {stats.totalReviews > 0 ? `${Math.round((stats.totalCorrect / stats.totalReviews) * 100)}%` : '0%'}
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              Successful retention rate
+            <p className="text-2xl sm:text-3xl font-semibold text-recall-good tabular-nums">
+              {stats.accuracy}%
             </p>
-          </CardContent>
-        </Card>
-      </div>
+            <p className="text-xs text-muted-foreground tabular-nums">
+              {stats.totalCorrect.toLocaleString()} recalled · {stats.totalWrong.toLocaleString()} recalibrated
+            </p>
+          </div>
+        </div>
+      </Card>
 
       {/* Distribution Grids */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* CEFR Level Breakdown */}
         <Card>
-          <CardHeader>
-            <CardTitle className="text-base font-semibold">CEFR Level Distribution</CardTitle>
-            <CardDescription>Breakdown across difficulty categories</CardDescription>
+          <CardHeader className="pb-4">
+            <CardTitle className="font-serif text-lg font-medium">CEFR Level Distribution</CardTitle>
+            <CardDescription>Vocabulary across proficiency bands</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((level) => {
@@ -169,20 +124,20 @@ export function Statistics() {
 
               return (
                 <div key={level} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2">
-                      <Badge variant={level as any} className="text-2xs px-2 py-0">
-                        {level}
-                      </Badge>
-                      <span className="font-medium text-foreground">{count} {count === 1 ? 'word' : 'words'}</span>
+                  <div className="flex items-center justify-between text-xs tabular-nums">
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-6 font-semibold text-foreground">{level}</span>
+                      <span className="text-muted-foreground">
+                        {count.toLocaleString()} {count === 1 ? 'word' : 'words'}
+                      </span>
                     </div>
-                    <span className="text-muted-foreground">{percentage}%</span>
+                    <span className="text-muted-foreground font-medium">{percentage}%</span>
                   </div>
                   <Progress
                     value={percentage}
                     max={100}
-                    className="h-1.5"
-                    indicatorClassName={getLevelProgressColor(level)}
+                    className="h-1.5 bg-secondary"
+                    indicatorClassName="bg-primary"
                   />
                 </div>
               );
@@ -192,17 +147,17 @@ export function Statistics() {
 
         {/* Mastery Progression Status */}
         <Card>
-          <CardHeader>
-            <CardTitle className="text-base font-semibold">Learning Status</CardTitle>
-            <CardDescription>Progress through spaced repetition stages</CardDescription>
+          <CardHeader className="pb-4">
+            <CardTitle className="font-serif text-lg font-medium">Learning Stages</CardTitle>
+            <CardDescription>Distribution across spaced repetition maturity</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {[
-              { label: 'New', val: 0, color: 'bg-stone-400' },
-              { label: 'Learning', val: 1, color: 'bg-amber-500' },
-              { label: 'Familiar', val: 2, color: 'bg-teal-600' },
-              { label: 'Strong', val: 3, color: 'bg-emerald-600' },
-              { label: 'Mastered', val: 4, color: 'bg-indigo-600' },
+              { label: 'New', val: 0, color: 'bg-muted-foreground/45' },
+              { label: 'Learning', val: 1, color: 'bg-recall-hard' },
+              { label: 'Familiar', val: 2, color: 'bg-recall-easy' },
+              { label: 'Strong', val: 3, color: 'bg-recall-good' },
+              { label: 'Mastered', val: 4, color: 'bg-primary' },
             ].map((m) => {
               const stat = stats.masteryDistribution.find((d) => d.mastery === m.val);
               const count = stat ? stat.count : 0;
@@ -210,19 +165,19 @@ export function Statistics() {
 
               return (
                 <div key={m.val} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2">
-                      <Badge variant={m.label as any} className="text-2xs px-2 py-0">
-                        {m.label}
-                      </Badge>
-                      <span className="font-medium text-foreground">{count} {count === 1 ? 'word' : 'words'}</span>
+                  <div className="flex items-center justify-between text-xs tabular-nums">
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-16 font-medium text-foreground">{m.label}</span>
+                      <span className="text-muted-foreground">
+                        {count.toLocaleString()} {count === 1 ? 'word' : 'words'}
+                      </span>
                     </div>
-                    <span className="text-muted-foreground">{percentage}%</span>
+                    <span className="text-muted-foreground font-medium">{percentage}%</span>
                   </div>
                   <Progress
                     value={percentage}
                     max={100}
-                    className="h-1.5"
+                    className="h-1.5 bg-secondary"
                     indicatorClassName={m.color}
                   />
                 </div>
@@ -232,33 +187,35 @@ export function Statistics() {
         </Card>
       </div>
 
-      {/* Recent Reviews & Difficult Words */}
+      {/* Recent Reviews & Words Needing Attention */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Recent Reviews */}
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
-            <div>
-              <CardTitle className="text-base font-semibold">Recent Reviews</CardTitle>
-              <CardDescription>Latest flashcard review responses</CardDescription>
-            </div>
-            <History className="h-4 w-4 text-muted-foreground" />
+          <CardHeader className="pb-3 border-b border-border">
+            <CardTitle className="font-serif text-lg font-medium">Recent Reviews</CardTitle>
+            <CardDescription>Latest recall responses</CardDescription>
           </CardHeader>
           <CardContent className="p-0">
-            <div className="divide-y divide-border max-h-80 overflow-y-auto">
+            <div className="divide-y divide-border max-h-80 overflow-y-auto overscroll-contain">
               {stats.recentReviews.length === 0 ? (
                 <p className="p-8 text-center text-xs text-muted-foreground">
                   No review activity recorded yet.
                 </p>
               ) : (
                 stats.recentReviews.map((r, i) => (
-                  <div key={i} className="px-5 py-3 flex items-center justify-between hover:bg-muted/40 transition-colors">
-                    <div className="flex items-center gap-2.5">
-                      <span className="font-medium text-sm text-foreground">{r.word}</span>
-                      <Badge variant={r.level} className="text-2xs px-1.5 py-0">
+                  <div key={i} className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-secondary/35 transition-colors">
+                    <div className="flex items-baseline gap-2.5 min-w-0">
+                      <span className="font-serif font-medium text-base text-foreground truncate">
+                        {r.word}
+                      </span>
+                      <span className="text-[11px] font-medium text-muted-foreground shrink-0">
                         {r.level}
-                      </Badge>
+                      </span>
                     </div>
-                    <Badge variant={getRatingBadgeVariant(r.rating) as any} className="capitalize text-xs font-semibold">
+                    <Badge
+                      variant={getRatingBadgeVariant(r.rating) as any}
+                      className="capitalize text-[11px] font-semibold px-2.5 py-0.5 shrink-0"
+                    >
                       {r.rating}
                     </Badge>
                   </div>
@@ -270,33 +227,36 @@ export function Statistics() {
 
         {/* Difficult Words */}
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
-            <div>
-              <CardTitle className="text-base font-semibold">Difficult Words</CardTitle>
-              <CardDescription>Vocabulary requiring extra attention</CardDescription>
-            </div>
-            <AlertTriangle className="h-4 w-4 text-amber-500" />
+          <CardHeader className="pb-3 border-b border-border">
+            <CardTitle className="font-serif text-lg font-medium">Words Needing Practice</CardTitle>
+            <CardDescription>Vocabulary that benefits from extra retrieval</CardDescription>
           </CardHeader>
           <CardContent className="p-0">
-            <div className="divide-y divide-border max-h-80 overflow-y-auto">
+            <div className="divide-y divide-border max-h-80 overflow-y-auto overscroll-contain">
               {stats.difficultWords.length === 0 ? (
-                <div className="p-8 text-center space-y-1">
-                  <CheckCircle2 className="h-5 w-5 text-emerald-500 mx-auto" />
-                  <p className="text-sm font-medium text-foreground">All clear!</p>
-                  <p className="text-xs text-muted-foreground">No recurring review failures detected.</p>
+                <div className="p-8 text-center space-y-1.5">
+                  <CheckCircle2 className="h-5 w-5 text-recall-good mx-auto" />
+                  <p className="text-sm font-medium text-foreground">All steady</p>
+                  <p className="text-xs text-muted-foreground">No recurring recall difficulties detected.</p>
                 </div>
               ) : (
                 stats.difficultWords.map((w) => (
-                  <div key={w.id} className="px-5 py-3 flex items-center justify-between hover:bg-muted/40 transition-colors">
-                    <div className="space-y-0.5">
-                      <p className="font-medium text-sm text-foreground">{w.word}</p>
-                      <p className="text-2xs text-muted-foreground">
-                        <span className="text-destructive font-medium">{w.learning_state.wrong_count} failed</span> · {w.learning_state.correct_count} correct
+                  <div key={w.id} className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-secondary/35 transition-colors">
+                    <div className="space-y-0.5 min-w-0">
+                      <p className="font-serif font-medium text-base text-foreground truncate">
+                        {w.word}
+                      </p>
+                      <p className="text-xs text-muted-foreground tabular-nums">
+                        <span className="text-recall-again font-medium">
+                          {w.learning_state.wrong_count} again
+                        </span>
+                        {' · '}
+                        {w.learning_state.correct_count} recalled
                       </p>
                     </div>
-                    <Badge variant={w.level} className="text-2xs px-2 py-0.5">
+                    <span className="text-xs font-medium text-muted-foreground shrink-0">
                       {w.level}
-                    </Badge>
+                    </span>
                   </div>
                 ))
               )}

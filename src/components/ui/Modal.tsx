@@ -32,7 +32,7 @@ export function Modal({ isOpen, onClose, title, description, children, className
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-background/80 backdrop-blur-sm transition-opacity animate-in fade-in-0 duration-200"
+        className="fixed inset-0 bg-foreground/35 dark:bg-black/65 transition-opacity"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -42,15 +42,15 @@ export function Modal({ isOpen, onClose, title, description, children, className
         aria-modal="true"
         aria-labelledby="modal-title"
         className={cn(
-          'relative z-50 w-full max-w-lg rounded-t-2xl sm:rounded-xl border border-border bg-card p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] sm:pb-6 shadow-xl max-h-[85dvh] sm:max-h-[90vh] overflow-y-auto duration-200 animate-in fade-in-0 slide-in-from-bottom sm:slide-in-from-bottom-0 sm:zoom-in-95 text-card-foreground',
+          'relative z-50 w-full max-w-lg rounded-t-2xl sm:rounded-2xl border border-border bg-card p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:pb-6 max-h-[88dvh] sm:max-h-[90vh] overflow-y-auto overscroll-contain text-card-foreground',
           className
         )}
       >
         {/* Mobile bottom sheet drag handle affordance */}
-        <div className="w-10 h-1 bg-muted-foreground/30 rounded-full mx-auto mb-4 sm:hidden" />
+        <div className="w-10 h-1 bg-border rounded-full mx-auto mb-4 sm:hidden" />
         <div className="flex items-start justify-between gap-4 mb-5">
           <div>
-            <h2 id="modal-title" className="text-lg font-semibold tracking-tight text-foreground">
+            <h2 id="modal-title" className="font-serif text-xl font-medium tracking-tight text-foreground">
               {title}
             </h2>
             {description && (
@@ -61,7 +61,7 @@ export function Modal({ isOpen, onClose, title, description, children, className
           </div>
           <button
             onClick={onClose}
-            className="rounded-md p-1 text-muted-foreground hover:text-foreground hover:bg-accent transition-colors focus:outline-none focus:ring-2 focus:ring-ring"
+            className="inline-flex items-center justify-center h-11 w-11 sm:h-9 sm:w-9 -mr-2 -mt-2 sm:-mr-1.5 sm:-mt-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors focus:outline-none focus:ring-2 focus:ring-ring touch-manipulation shrink-0"
             aria-label="Close modal"
           >
             <X className="h-4 w-4" />

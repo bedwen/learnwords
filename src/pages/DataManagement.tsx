@@ -422,13 +422,13 @@ export function DataManagement() {
   };
 
   return (
-    <div className="py-4 max-w-4xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
-          Data Management
+    <div className="max-w-4xl mx-auto space-y-6">
+      <div className="pb-4 border-b border-border">
+        <h1 className="font-serif text-2xl sm:text-3xl font-medium tracking-tight text-foreground">
+          Data &amp; Synchronization
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Import and export your vocabulary and download complete JSON backups
+          Sync across devices, import or export CSV word lists, and manage full JSON backups
         </p>
       </div>
 
@@ -440,25 +440,25 @@ export function DataManagement() {
       )}
 
       {success && (
-        <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 text-sm flex items-start gap-2.5">
-          <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+        <div className="p-4 rounded-xl border border-recall-good/30 bg-recall-good/10 text-recall-good text-sm flex items-start gap-2.5">
+          <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
           <div>{success}</div>
         </div>
       )}
 
       <Tabs defaultValue="sync" className="space-y-6">
-        <TabsList className="grid w-full sm:w-[480px] grid-cols-3">
-          <TabsTrigger value="sync" className="gap-2">
-            <RefreshCw className="h-4 w-4" />
-            <span>Smart Sync</span>
+        <TabsList className="grid w-full sm:w-[440px] grid-cols-3">
+          <TabsTrigger value="sync" className="gap-1.5">
+            <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+            <span>Sync</span>
           </TabsTrigger>
-          <TabsTrigger value="csv" className="gap-2">
-            <FileSpreadsheet className="h-4 w-4" />
-            <span>CSV Data</span>
+          <TabsTrigger value="csv" className="gap-1.5">
+            <FileSpreadsheet className="h-3.5 w-3.5 shrink-0" />
+            <span>CSV</span>
           </TabsTrigger>
-          <TabsTrigger value="backup" className="gap-2">
-            <Database className="h-4 w-4" />
-            <span>Full Backup</span>
+          <TabsTrigger value="backup" className="gap-1.5">
+            <Database className="h-3.5 w-3.5 shrink-0" />
+            <span>Backup</span>
           </TabsTrigger>
         </TabsList>
 
@@ -600,7 +600,7 @@ export function DataManagement() {
 
                 <div className="flex items-center justify-between text-xs text-muted-foreground px-0.5">
                   <span>Last successful sync:</span>
-                  <span className="font-medium text-foreground">
+                  <span className="font-medium text-foreground tabular-nums">
                     {lastSyncTime ? new Date(lastSyncTime).toLocaleString() : 'Never'}
                   </span>
                 </div>

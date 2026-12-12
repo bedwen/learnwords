@@ -19,6 +19,23 @@ export const INTERVAL_STEPS_DAYS = [
   180  // Step 7
 ];
 
+export function formatIntervalDays(days: number): string {
+  if (days >= 30 && days % 30 === 0) {
+    return `${days / 30}mo`;
+  }
+  return `${days}d`;
+}
+
+export function getNextIntervalPreviews(intervalStep: number): Record<ReviewRating, string> {
+  const clamped = Math.min(7, Math.max(0, intervalStep || 0));
+  return {
+    again: formatIntervalDays(INTERVAL_STEPS_DAYS[Math.max(0, clamped - 1)]),
+    hard: formatIntervalDays(INTERVAL_STEPS_DAYS[clamped]),
+    good: formatIntervalDays(INTERVAL_STEPS_DAYS[Math.min(7, clamped + 1)]),
+    easy: formatIntervalDays(INTERVAL_STEPS_DAYS[Math.min(7, clamped + 2)]),
+  };
+}
+
 export class LearningEngine {
   /**
    * Calculate the new state after a review.

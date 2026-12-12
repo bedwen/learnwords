@@ -28,21 +28,23 @@ export function FolderGrid({
   onDeleteFolder,
 }: FolderGridProps) {
   return (
-    <div className="py-4 space-y-6">
+    <div className="space-y-6">
       {/* Toolbar */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 pb-4 border-b border-border">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">Vocabulary Folders</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            Organize vocabulary into study categories, topics, or custom folders
+          <h1 className="font-serif text-2xl sm:text-3xl font-medium tracking-tight text-foreground">
+            Vocabulary
+          </h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            Collections and thematic word lists
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
-          <Button variant="secondary" onClick={onNewFolder} className="gap-1.5">
+        <div className="flex items-center gap-2.5 w-full sm:w-auto">
+          <Button variant="secondary" onClick={onNewFolder} className="flex-1 sm:flex-initial gap-1.5">
             <FolderPlus className="h-4 w-4" />
             <span>New Folder</span>
           </Button>
-          <Button onClick={onAddWord} className="gap-1.5 shadow-sm">
+          <Button onClick={onAddWord} className="flex-1 sm:flex-initial gap-1.5">
             <Plus className="h-4 w-4" />
             <span>Add Word</span>
           </Button>

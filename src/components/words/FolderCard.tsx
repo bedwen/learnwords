@@ -2,7 +2,6 @@ import React from 'react';
 import { Folder as FolderIcon, Pencil, Trash2, FolderArchive } from 'lucide-react';
 import { Folder } from '../../types';
 import { Card } from '../ui/Card';
-import { Badge } from '../ui/Badge';
 
 interface FolderCardProps {
   folder: Folder;
@@ -15,50 +14,50 @@ export function FolderCard({ folder, onClick, onEdit, onDelete }: FolderCardProp
   return (
     <Card
       onClick={onClick}
-      className="group relative border-border bg-card p-5 text-left transition-all duration-200 hover:shadow-md hover:border-primary/40 cursor-pointer overflow-hidden"
+      className="group relative border-border bg-card p-5 text-left transition-colors duration-150 hover:border-primary/45 cursor-pointer overflow-hidden touch-manipulation"
     >
-      {/* Color accent pill indicator */}
+      {/* Subtle vertical color marker */}
       <div
-        className="absolute left-0 top-3 bottom-3 w-1.5 rounded-r-full"
+        className="absolute left-0 top-3.5 bottom-3.5 w-1 rounded-r-full"
         style={{ backgroundColor: folder.color }}
       />
 
-      {/* Edit / Delete action icons (visible on hover) */}
-      <div className="absolute top-3 right-3 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+      {/* Edit / Delete actions (always accessible on touch devices, hover on desktop) */}
+      <div className="absolute top-2 right-2 sm:top-3 sm:right-3 flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity">
         <button
           type="button"
           onClick={onEdit}
-          className="p-1.5 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+          className="inline-flex items-center justify-center h-11 w-11 sm:h-8 sm:w-8 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors cursor-pointer touch-manipulation"
           title="Edit folder"
+          aria-label={`Edit ${folder.name}`}
         >
-          <Pencil className="h-3.5 w-3.5" />
+          <Pencil className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
         </button>
         <button
           type="button"
           onClick={onDelete}
-          className="p-1.5 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors cursor-pointer"
+          className="inline-flex items-center justify-center h-11 w-11 sm:h-8 sm:w-8 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors cursor-pointer touch-manipulation"
           title="Delete folder"
+          aria-label={`Delete ${folder.name}`}
         >
-          <Trash2 className="h-3.5 w-3.5" />
+          <Trash2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
         </button>
       </div>
 
-      <div className="pl-3 flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div
-            className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-border/40"
-            style={{ backgroundColor: `${folder.color}18` }}
-          >
-            <FolderIcon className="h-5 w-5" style={{ color: folder.color }} />
-          </div>
-          <div className="min-w-0 space-y-1">
-            <h3 className="text-base font-semibold text-foreground tracking-tight line-clamp-1">
-              {folder.name}
-            </h3>
-            <Badge variant="secondary" className="text-xs font-normal">
-              {folder.wordCount} {folder.wordCount === 1 ? 'word' : 'words'}
-            </Badge>
-          </div>
+      <div className="pl-2.5 pr-24 sm:pr-12 flex items-center gap-3.5 min-w-0">
+        <div
+          className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-border/60"
+          style={{ backgroundColor: `${folder.color}16` }}
+        >
+          <FolderIcon className="h-5 w-5" style={{ color: folder.color }} />
+        </div>
+        <div className="min-w-0 space-y-0.5">
+          <h3 className="font-serif text-base font-medium text-foreground tracking-tight line-clamp-1">
+            {folder.name}
+          </h3>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {folder.wordCount.toLocaleString()} {folder.wordCount === 1 ? 'word' : 'words'}
+          </p>
         </div>
       </div>
     </Card>
@@ -74,23 +73,21 @@ export function UngroupedCard({ count, onClick }: UngroupedCardProps) {
   return (
     <Card
       onClick={onClick}
-      className="group relative border-dashed border-border bg-card/60 p-5 text-left transition-all duration-200 hover:shadow-md hover:border-primary/40 cursor-pointer overflow-hidden"
+      className="group relative border-dashed border-border bg-card/60 p-5 text-left transition-colors duration-150 hover:border-primary/45 cursor-pointer overflow-hidden touch-manipulation"
     >
-      <div className="absolute left-0 top-3 bottom-3 w-1.5 rounded-r-full bg-muted-foreground/40" />
+      <div className="absolute left-0 top-3.5 bottom-3.5 w-1 rounded-r-full bg-muted-foreground/35" />
 
-      <div className="pl-3 flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-border/40 bg-secondary/80 text-muted-foreground">
-            <FolderArchive className="h-5 w-5" />
-          </div>
-          <div className="min-w-0 space-y-1">
-            <h3 className="text-base font-semibold text-muted-foreground tracking-tight">
-              Ungrouped
-            </h3>
-            <Badge variant="outline" className="text-xs font-normal text-muted-foreground">
-              {count} {count === 1 ? 'word' : 'words'}
-            </Badge>
-          </div>
+      <div className="pl-2.5 flex items-center gap-3.5 min-w-0">
+        <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-border/60 bg-secondary/70 text-muted-foreground">
+          <FolderArchive className="h-5 w-5" />
+        </div>
+        <div className="min-w-0 space-y-0.5">
+          <h3 className="font-serif text-base font-medium text-muted-foreground tracking-tight">
+            Ungrouped
+          </h3>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {count.toLocaleString()} {count === 1 ? 'word' : 'words'}
+          </p>
         </div>
       </div>
     </Card>
@@ -106,36 +103,29 @@ export function TrashCard({ count, onClick }: TrashCardProps) {
   return (
     <Card
       onClick={onClick}
-      className="group relative border-dashed border-border bg-card/60 p-5 text-left transition-all duration-200 hover:shadow-md hover:border-destructive/40 cursor-pointer overflow-hidden"
+      className="group relative border-dashed border-border bg-card/60 p-5 text-left transition-colors duration-150 hover:border-destructive/45 cursor-pointer overflow-hidden touch-manipulation"
     >
       <div
-        className={`absolute left-0 top-3 bottom-3 w-1.5 rounded-r-full transition-colors ${
+        className={`absolute left-0 top-3.5 bottom-3.5 w-1 rounded-r-full transition-colors ${
           count > 0 ? 'bg-destructive/60' : 'bg-muted-foreground/30'
         }`}
       />
 
-      <div className="pl-3 flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div
-            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-border/40 transition-colors ${
-              count > 0 ? 'bg-destructive/10 text-destructive' : 'bg-secondary/80 text-muted-foreground'
-            }`}
-          >
-            <Trash2 className="h-5 w-5" />
-          </div>
-          <div className="min-w-0 space-y-1">
-            <h3 className="text-base font-semibold text-foreground tracking-tight">
-              Trash Bin
-            </h3>
-            <Badge
-              variant={count > 0 ? 'secondary' : 'outline'}
-              className={`text-xs font-normal ${
-                count > 0 ? 'text-destructive font-medium' : 'text-muted-foreground'
-              }`}
-            >
-              {count} deleted {count === 1 ? 'word' : 'words'}
-            </Badge>
-          </div>
+      <div className="pl-2.5 flex items-center gap-3.5 min-w-0">
+        <div
+          className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-border/60 transition-colors ${
+            count > 0 ? 'bg-destructive/10 text-destructive' : 'bg-secondary/70 text-muted-foreground'
+          }`}
+        >
+          <Trash2 className="h-5 w-5" />
+        </div>
+        <div className="min-w-0 space-y-0.5">
+          <h3 className="font-serif text-base font-medium text-foreground tracking-tight">
+            Trash Bin
+          </h3>
+          <p className={`text-xs tabular-nums ${count > 0 ? 'text-destructive font-medium' : 'text-muted-foreground'}`}>
+            {count.toLocaleString()} deleted {count === 1 ? 'word' : 'words'}
+          </p>
         </div>
       </div>
     </Card>

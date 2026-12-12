@@ -30,7 +30,7 @@ export function WordsFilterBar({
   };
 
   return (
-    <div className="bg-card p-3 sm:p-4 rounded-xl shadow-xs border border-border">
+    <div className="bg-card p-3 sm:p-4 rounded-xl border border-border">
       <div className="flex flex-col sm:flex-row items-center gap-3">
         <div className="flex-1 w-full relative">
           <Input
