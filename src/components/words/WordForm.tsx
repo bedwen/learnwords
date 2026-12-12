@@ -140,8 +140,10 @@ export function WordForm({ initialData, onSubmit, onCancel, preSelectedFolderIds
 
       {/* Folder selection */}
       {folders.length > 0 && (
-        <div className="flex flex-col gap-1.5">
-          <label className="text-sm font-medium text-surface-700">Folders</label>
+        <div className="flex flex-col gap-2">
+          <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Folders
+          </label>
           <div className="flex flex-wrap gap-2">
             {folders.map((folder) => {
               const isSelected = selectedFolderIds.includes(folder.id);
@@ -150,10 +152,10 @@ export function WordForm({ initialData, onSubmit, onCancel, preSelectedFolderIds
                   key={folder.id}
                   type="button"
                   onClick={() => toggleFolder(folder.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border transition-all ${
+                  className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors cursor-pointer touch-manipulation ${
                     isSelected
-                      ? 'border-surface-900 bg-surface-900 text-card'
-                      : 'border-surface-200 bg-card transition-colors duration-200 text-surface-600 hover:border-surface-300'
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-border bg-card text-foreground hover:bg-secondary/60'
                   }`}
                 >
                   <span
@@ -165,11 +167,11 @@ export function WordForm({ initialData, onSubmit, onCancel, preSelectedFolderIds
               );
             })}
           </div>
-          <p className="text-xs text-surface-400 mt-0.5">Click to toggle folder membership</p>
+          <p className="text-xs text-muted-foreground">Tap to toggle folder membership</p>
         </div>
       )}
 
-      <div className="flex justify-end gap-3 mt-4 pt-4 border-t border-surface-100">
+      <div className="flex justify-end gap-3 mt-2 pt-4 border-t border-border">
         <Button type="button" variant="secondary" onClick={onCancel}>
           Cancel
         </Button>

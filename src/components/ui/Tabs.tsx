@@ -49,7 +49,7 @@ export function TabsList({ className, ...props }: React.HTMLAttributes<HTMLDivEl
   return (
     <div
       className={cn(
-        'inline-flex h-10 items-center justify-center rounded-lg bg-muted p-1 text-muted-foreground',
+        'inline-flex h-11 sm:h-10 items-center justify-center rounded-xl bg-secondary/70 border border-border p-1 text-muted-foreground',
         className
       )}
       {...props}
@@ -74,10 +74,10 @@ export function TabsTrigger({ className, value, children, ...props }: TabsTrigge
       aria-selected={isActive}
       onClick={() => context.onValueChange(value)}
       className={cn(
-        'inline-flex items-center justify-center whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50',
+        'inline-flex items-center justify-center whitespace-nowrap rounded-lg px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 touch-manipulation',
         isActive
-          ? 'bg-card text-foreground shadow-xs'
-          : 'text-muted-foreground hover:text-foreground hover:bg-card/50',
+          ? 'bg-card text-foreground border border-border/80'
+          : 'text-muted-foreground hover:text-foreground border border-transparent',
         className
       )}
       {...props}

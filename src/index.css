@@ -136,6 +136,7 @@ select option {
 html,
 body {
   overscroll-behavior-y: none;
+  overflow-x: clip;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   user-select: none;
@@ -160,7 +161,12 @@ textarea {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .transition-transform {
-    transition: none !important;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

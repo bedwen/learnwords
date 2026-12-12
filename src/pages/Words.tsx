@@ -493,22 +493,24 @@ export function Words() {
         />
       ) : (
         /* Layer 2: Folder / Trash Contents */
-        <div className={`py-8 space-y-6 ${selectedWordIds.size > 0 ? 'pb-32' : ''}`}>
+        <div className={`space-y-5 ${selectedWordIds.size > 0 ? 'pb-36 md:pb-24' : ''}`}>
           {/* Top Bar */}
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-            <div className="flex items-center gap-3">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 pb-4 border-b border-border">
+            <div className="flex items-center gap-2.5">
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={goBack}
-                className="gap-1.5 text-muted-foreground hover:text-foreground h-9 px-2.5"
+                className="gap-1.5 text-muted-foreground hover:text-foreground -ml-2 px-2.5"
               >
                 <ArrowLeft className="h-4 w-4" />
                 <span>Folders</span>
               </Button>
               <div className="h-5 w-px bg-border hidden sm:block" />
               <div>
-                <h1 className="text-2xl font-bold tracking-tight text-foreground">{activeFolderName}</h1>
+                <h1 className="font-serif text-2xl sm:text-3xl font-medium tracking-tight text-foreground">
+                  {activeFolderName}
+                </h1>
                 {isTrash && (
                   <p className="text-xs text-muted-foreground mt-0.5">
                     Deleted words are kept here. Restore them anytime or permanently delete them.
@@ -516,13 +518,13 @@ export function Words() {
                 )}
               </div>
             </div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 w-full sm:w-auto">
               {isTrash ? (
                 words.length > 0 && (
                   <Button
                     id="empty-trash-btn"
                     variant="danger"
-                    className="gap-1.5"
+                    className="w-full sm:w-auto gap-1.5"
                     onClick={() => setIsEmptyTrashOpen(true)}
                   >
                     <Trash2 className="h-4 w-4" />
@@ -533,13 +535,13 @@ export function Words() {
                 <>
                   <Button
                     variant="secondary"
-                    className="gap-1.5"
+                    className="flex-1 sm:flex-initial gap-1.5"
                     onClick={() => navigate(activeFolderId ? `/study?folderId=${activeFolderId}` : '/study')}
                   >
                     <GraduationCap className="h-4 w-4" />
                     <span>Study Folder</span>
                   </Button>
-                  <Button onClick={handleAddWordClick} className="gap-1.5 shadow-sm">
+                  <Button onClick={handleAddWordClick} className="flex-1 sm:flex-initial gap-1.5">
                     <Plus className="h-4 w-4" />
                     <span>Add Word</span>
                   </Button>

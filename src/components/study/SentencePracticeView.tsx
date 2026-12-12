@@ -1,13 +1,10 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   ArrowRight,
-  ArrowLeftRight,
   CheckCircle2,
   Check,
   RotateCw,
   BookOpen,
-  Keyboard,
-  Sparkles,
 } from 'lucide-react';
 import {
   WordWithState,
@@ -15,11 +12,47 @@ import {
   Folder,
   SentencePracticeDirection,
 } from '../../types';
-import { Badge } from '../ui/Badge';
+import { getNextIntervalPreviews } from '../../learning/learningEngine';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 
 const DIRECTION_STORAGE_KEY = 'learnwords_sentence_direction';
+
+const RATING_CONFIG: Array<{
+  rating: ReviewRating;
+  label: string;
+  keyHint: string;
+  className: string;
+}> = [
+  {
+    rating: 'again',
+    label: 'Again',
+    keyHint: '1',
+    className:
+      'bg-recall-again/10 text-recall-again border-recall-again/25 hover:bg-recall-again/18 active:bg-recall-again/25',
+  },
+  {
+    rating: 'hard',
+    label: 'Hard',
+    keyHint: '2',
+    className:
+      'bg-recall-hard/10 text-recall-hard border-recall-hard/25 hover:bg-recall-hard/18 active:bg-recall-hard/25',
+  },
+  {
+    rating: 'good',
+    label: 'Good',
+    keyHint: '3',
+    className:
+      'bg-recall-good/12 text-recall-good border-recall-good/30 hover:bg-recall-good/20 active:bg-recall-good/28',
+  },
+  {
+    rating: 'easy',
+    label: 'Easy',
+    keyHint: '4',
+    className:
+      'bg-recall-easy/10 text-recall-easy border-recall-easy/25 hover:bg-recall-easy/18 active:bg-recall-easy/25',
+  },
+];
 
 interface SentencePracticeViewProps {
   queue: WordWithState[];
@@ -63,9 +96,9 @@ export function SentencePracticeView({
     setInput('');
   }, [currentWord?.id]);
 
-  // Focus input when moving to a new word or un-revealing
+  // Focus input on desktop when moving to a new word
   useEffect(() => {
-    if (!isRevealed && textareaRef.current) {
+    if (!isRevealed && textareaRef.current && window.innerWidth >= 768) {
       textareaRef.current.focus();
     }
   }, [isRevealed, currentWord?.id]);
@@ -106,7 +139,6 @@ export function SentencePracticeView({
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // If answer is revealed and user presses 1-4, trigger rating
       if (isRevealed && !submitting && queue.length > 0) {
         if (e.key === '1') {
           e.preventDefault();
@@ -144,14 +176,14 @@ export function SentencePracticeView({
 
   if (queue.length === 0) {
     return (
-      <div className="py-20 flex flex-col items-center justify-center text-center max-w-lg mx-auto w-full">
-        <Card className="w-full border-border p-8 space-y-6">
-          <div className="mx-auto w-16 h-16 rounded-full bg-primary/10 text-primary flex items-center justify-center shadow-xs">
-            <CheckCircle2 className="h-8 w-8" />
+      <div className="py-12 sm:py-20 flex flex-col items-center justify-center text-center max-w-lg mx-auto w-full">
+        <Card className="w-full p-7 sm:p-8 space-y-6">
+          <div className="mx-auto w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center">
+            <CheckCircle2 className="h-6 w-6" />
           </div>
 
           <div className="space-y-2">
-            <h2 className="text-2xl font-bold tracking-tight text-foreground">
+            <h2 className="font-serif text-2xl font-medium tracking-tight text-foreground">
               Sentence Practice Complete!
             </h2>
             <p className="text-sm text-muted-foreground">
@@ -162,15 +194,15 @@ export function SentencePracticeView({
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
             <Button
               variant="primary"
-              className="w-full sm:w-auto gap-2"
+              className="w-full sm:w-auto min-h-[48px] sm:min-h-0 gap-2"
               onClick={onSwitchToFlashcards}
             >
               <BookOpen className="h-4 w-4" />
-              <span>Switch to Word Flashcards</span>
+              <span>Word Flashcards</span>
             </Button>
             <Button
               variant="outline"
-              className="w-full sm:w-auto gap-2"
+              className="w-full sm:w-auto min-h-[48px] sm:min-h-0 gap-2"
               onClick={onRefreshQueue}
             >
               <RotateCw className="h-4 w-4" />
@@ -192,106 +224,103 @@ export function SentencePracticeView({
       ? currentWord.example_translation
       : currentWord.example_sentence;
 
+  const intervalPreviews = getNextIntervalPreviews(
+    currentWord.learning_state.sentence_interval_step ?? currentWord.learning_state.interval_step
+  );
+
   return (
-    <div className="flex flex-col items-center w-full max-w-[620px] mx-auto space-y-4">
-      {/* Practice Direction Selector */}
-      <div className="flex items-center justify-between w-full px-1">
-        <div className="inline-flex p-1 bg-secondary/60 rounded-xl border border-border text-xs font-medium">
+    <div className="flex flex-col items-center w-full max-w-[640px] mx-auto space-y-4">
+      {/* Direction Selector */}
+      <div className="flex items-center justify-between w-full">
+        <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto p-1 bg-secondary/70 rounded-xl border border-border text-xs font-medium">
           <button
             type="button"
             onClick={() => handleDirectionChange('sentence_to_translation')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
+            className={`px-3 py-2 sm:py-1.5 rounded-lg transition-colors cursor-pointer touch-manipulation ${
               direction === 'sentence_to_translation'
-                ? 'bg-card text-foreground font-semibold shadow-2xs'
-                : 'text-muted-foreground hover:text-foreground'
+                ? 'bg-card text-foreground font-semibold border border-border/80'
+                : 'text-muted-foreground hover:text-foreground border border-transparent'
             }`}
           >
-            <span>Sentence → Translation</span>
+            Sentence → Translation
           </button>
           <button
             type="button"
             onClick={() => handleDirectionChange('translation_to_sentence')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
+            className={`px-3 py-2 sm:py-1.5 rounded-lg transition-colors cursor-pointer touch-manipulation ${
               direction === 'translation_to_sentence'
-                ? 'bg-card text-foreground font-semibold shadow-2xs'
-                : 'text-muted-foreground hover:text-foreground'
+                ? 'bg-card text-foreground font-semibold border border-border/80'
+                : 'text-muted-foreground hover:text-foreground border border-transparent'
             }`}
           >
-            <span>Translation → Sentence</span>
+            Translation → Sentence
           </button>
-        </div>
-
-        <div className="hidden sm:flex items-center gap-1 text-2xs text-muted-foreground">
-          <ArrowLeftRight className="h-3 w-3" />
-          <span>Active Context Mode</span>
         </div>
       </div>
 
       {/* Main Prompt Card */}
-      <Card className="w-full border-border bg-card p-5 sm:p-7 space-y-5 shadow-sm rounded-3xl">
+      <Card className="w-full p-5 sm:p-8 space-y-5">
         {/* Card Header */}
-        <div className="flex items-center justify-between text-xs text-muted-foreground border-b border-border/60 pb-3">
-          <span className="truncate max-w-[200px]">{getWordFolderLabels(currentWord)}</span>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <Badge variant={currentWord.level}>{currentWord.level}</Badge>
-            <Badge variant={getStatusLabel(currentWord.learning_state.sentence_mastery ?? currentWord.learning_state.mastery) as any}>
-              {getStatusLabel(currentWord.learning_state.sentence_mastery ?? currentWord.learning_state.mastery)}
-            </Badge>
-          </div>
+        <div className="flex items-center justify-between text-xs text-muted-foreground border-b border-border pb-3">
+          <span className="truncate max-w-[55%]">{getWordFolderLabels(currentWord)}</span>
+          <span className="shrink-0 tabular-nums">
+            {currentWord.level} · {getStatusLabel(currentWord.learning_state.sentence_mastery ?? currentWord.learning_state.mastery)}
+          </span>
         </div>
 
         {/* Prompt Content */}
-        <div className="space-y-3 py-2 text-left">
-          <div className="flex items-center justify-between">
-            <span className="text-2xs font-semibold uppercase tracking-wider text-primary">
-              {direction === 'sentence_to_translation' ? 'Sentence Prompt' : 'Translation Prompt'}
+        <div className="space-y-3 py-1 text-left">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+            <span className="uppercase tracking-[0.12em] text-muted-foreground font-medium">
+              {direction === 'sentence_to_translation' ? 'Translate Sentence' : 'Write Sentence'}
             </span>
-            <div className="inline-flex items-center gap-1 text-xs text-muted-foreground font-medium">
-              <span>Target:</span>
-              <strong className="text-foreground">{currentWord.word}</strong>
+            <span className="text-muted-foreground">
+              Target:{' '}
+              <strong className="font-serif font-medium text-foreground text-sm">
+                {currentWord.word}
+              </strong>
               {currentWord.part_of_speech && (
-                <span className="italic text-muted-foreground">({currentWord.part_of_speech})</span>
+                <span className="font-serif italic ml-1">({currentWord.part_of_speech})</span>
               )}
-            </div>
+            </span>
           </div>
 
-          <p className="text-lg sm:text-2xl font-serif font-medium text-foreground leading-relaxed">
-            "{promptSentence}"
+          <p className="font-serif text-xl sm:text-2xl text-foreground leading-relaxed">
+            &ldquo;{promptSentence}&rdquo;
           </p>
         </div>
 
-        {/* Input & Check Block (When NOT revealed) */}
+        {/* Input & Check Block */}
         {!isRevealed ? (
-          <div className="space-y-3 pt-2">
-            <div className="relative">
-              <textarea
-                ref={textareaRef}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    handleReveal();
-                  }
-                }}
-                rows={3}
-                placeholder={
-                  direction === 'sentence_to_translation'
-                    ? 'Type your translation here...'
-                    : `Type the sentence containing "${currentWord.word}" here...`
+          <div className="space-y-3.5 pt-1">
+            <textarea
+              ref={textareaRef}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  handleReveal();
                 }
-                className="w-full rounded-xl border border-border bg-background px-4 py-3 text-sm sm:text-base text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all resize-none shadow-2xs"
-              />
-            </div>
+              }}
+              rows={3}
+              placeholder={
+                direction === 'sentence_to_translation'
+                  ? 'Write your translation...'
+                  : `Write a sentence using "${currentWord.word}"...`
+              }
+              className="w-full rounded-xl border border-input bg-background px-4 py-3 text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:border-primary transition-colors resize-none"
+            />
 
-            <div className="flex items-center justify-between pt-1">
-              <span className="text-2xs text-muted-foreground hidden sm:flex items-center gap-1">
-                <Keyboard className="h-3 w-3" /> Press <strong className="text-foreground">Enter</strong> to check
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs text-muted-foreground hidden sm:inline-block">
+                Press <kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[11px] font-sans text-foreground">Enter</kbd> to check
               </span>
               <Button
                 variant="primary"
+                size="lg"
                 onClick={handleReveal}
-                className="w-full sm:w-auto rounded-full px-6 font-semibold shadow-xs gap-1.5 ml-auto"
+                className="w-full sm:w-auto min-h-[50px] sm:min-h-[44px] rounded-xl px-6 font-semibold gap-1.5 ml-auto"
               >
                 <span>Check Answer</span>
                 <ArrowRight className="h-4 w-4" />
@@ -300,94 +329,67 @@ export function SentencePracticeView({
           </div>
         ) : (
           /* Revealed Comparison State */
-          <div className="space-y-4 pt-2 border-t border-border/80 animate-in fade-in-50 duration-200">
-            {/* Comparison Grid */}
+          <div className="space-y-5 pt-4 border-t border-border">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
-              {/* Canonical Reference */}
-              <div className="p-3.5 rounded-xl bg-recall-good/10 border border-recall-good/30 space-y-1.5">
-                <div className="flex items-center gap-1 text-recall-good text-xs font-semibold">
+              <div className="p-4 rounded-xl bg-recall-good/10 border border-recall-good/25 space-y-1.5">
+                <div className="flex items-center gap-1.5 text-recall-good text-xs font-semibold">
                   <Check className="h-3.5 w-3.5" />
-                  <span>Reference Answer</span>
+                  <span>Reference</span>
                 </div>
-                <p className="text-sm sm:text-base text-foreground font-medium">
+                <p className="font-serif text-base text-foreground leading-relaxed">
                   {referenceAnswer}
                 </p>
               </div>
 
-              {/* User Answer */}
-              <div className="p-3.5 rounded-xl bg-secondary/50 border border-border space-y-1.5">
-                <div className="text-xs font-semibold text-muted-foreground">
-                  <span>Your Answer</span>
+              <div className="p-4 rounded-xl bg-secondary/50 border border-border space-y-1.5">
+                <div className="text-xs font-medium text-muted-foreground">
+                  Your Answer
                 </div>
-                <p className="text-sm sm:text-base text-foreground break-words">
-                  {input.trim() ? input : <span className="text-muted-foreground italic font-normal">(No text entered)</span>}
+                <p className="text-sm sm:text-base text-foreground break-words leading-relaxed">
+                  {input.trim() ? input : <span className="text-muted-foreground italic">(No text entered)</span>}
                 </p>
               </div>
             </div>
 
             {/* Target Word Details */}
-            <div className="p-3 rounded-xl bg-muted/40 border border-border/60 text-left flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div className="p-3.5 rounded-xl bg-secondary/40 border border-border/70 text-left flex flex-col sm:flex-row sm:items-baseline justify-between gap-1.5 text-xs">
               <div>
-                <strong className="text-foreground text-sm mr-2">{currentWord.word}</strong>
+                <strong className="font-serif font-medium text-foreground text-sm mr-2">
+                  {currentWord.word}
+                </strong>
                 <span className="text-muted-foreground">{currentWord.meaning}</span>
               </div>
               {currentWord.notes && (
-                <div className="text-2xs text-muted-foreground">
-                  <strong>Note:</strong> {currentWord.notes}
+                <div className="text-muted-foreground">
+                  <span className="font-medium text-foreground">Note:</span> {currentWord.notes}
                 </div>
               )}
             </div>
 
             {/* SRS Self-Assessment Buttons */}
-            <div className="pt-2 space-y-2">
-              <div className="flex items-center justify-between text-2xs text-muted-foreground px-1">
-                <span className="flex items-center gap-1">
-                  <Sparkles className="h-3 w-3 text-primary" /> How well did you recall it?
-                </span>
-                <span className="hidden sm:inline">Use keys 1-4 to rate</span>
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 w-full">
+                {RATING_CONFIG.map(({ rating, label, keyHint, className }) => (
+                  <button
+                    key={rating}
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => handleRatingSubmit(rating)}
+                    className={`relative flex flex-col items-center justify-center min-h-[54px] py-2 px-3 rounded-xl border transition-colors cursor-pointer touch-manipulation disabled:opacity-50 ${className}`}
+                  >
+                    <span className="font-semibold text-sm leading-tight">{label}</span>
+                    <span className="text-[11px] opacity-80 mt-0.5 tabular-nums">
+                      {intervalPreviews[rating]}
+                    </span>
+                    <span className="hidden sm:inline-block absolute top-1.5 right-2 text-[10px] opacity-55 font-mono">
+                      {keyHint}
+                    </span>
+                  </button>
+                ))}
               </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5 w-full">
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => handleRatingSubmit('again')}
-                  className="flex flex-col items-center justify-center min-h-[46px] py-1.5 px-2 rounded-xl hover:-translate-y-0.5 font-medium text-xs transition-all bg-recall-again/10 text-recall-again border border-recall-again/25 hover:bg-recall-again/20 active:scale-95 cursor-pointer disabled:opacity-50"
-                >
-                  <span className="font-bold text-sm">Again</span>
-                  <span className="text-2xs opacity-70 mt-0.5">[1]</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => handleRatingSubmit('hard')}
-                  className="flex flex-col items-center justify-center min-h-[46px] py-1.5 px-2 rounded-xl hover:-translate-y-0.5 font-medium text-xs transition-all bg-recall-hard/10 text-recall-hard border border-recall-hard/25 hover:bg-recall-hard/20 active:scale-95 cursor-pointer disabled:opacity-50"
-                >
-                  <span className="font-bold text-sm">Hard</span>
-                  <span className="text-2xs opacity-70 mt-0.5">[2]</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => handleRatingSubmit('good')}
-                  className="flex flex-col items-center justify-center min-h-[46px] py-1.5 px-2 rounded-xl hover:-translate-y-0.5 font-medium text-xs transition-all bg-recall-good/12 text-recall-good border border-recall-good/30 hover:bg-recall-good/22 active:scale-95 cursor-pointer disabled:opacity-50"
-                >
-                  <span className="font-bold text-sm">Good</span>
-                  <span className="text-2xs opacity-70 mt-0.5">[3]</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => handleRatingSubmit('easy')}
-                  className="flex flex-col items-center justify-center min-h-[46px] py-1.5 px-2 rounded-xl hover:-translate-y-0.5 font-medium text-xs transition-all bg-recall-easy/10 text-recall-easy border border-recall-easy/25 hover:bg-recall-easy/20 active:scale-95 cursor-pointer disabled:opacity-50"
-                >
-                  <span className="font-bold text-sm">Easy</span>
-                  <span className="text-2xs opacity-70 mt-0.5">[4]</span>
-                </button>
-              </div>
+              <p className="hidden md:block text-center text-xs text-muted-foreground">
+                Rate recall with keys <kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[11px] font-sans text-foreground">1</kbd>–<kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[11px] font-sans text-foreground">4</kbd>
+              </p>
             </div>
           </div>
         )}

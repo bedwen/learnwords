@@ -1,6 +1,5 @@
 import { Layers, FolderPlus, FolderMinus, Trash2, X, RotateCcw } from 'lucide-react';
 import { Button } from '../ui/Button';
-import { Badge } from '../ui/Badge';
 
 interface BatchActionBarProps {
   selectedCount: number;
@@ -36,11 +35,11 @@ export function BatchActionBar({
       id="batch-action-bar"
       role="toolbar"
       aria-label="Batch word actions"
-      className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 max-w-[calc(100vw-2rem)] bg-card/95 backdrop-blur-md border border-border shadow-xl rounded-2xl px-5 py-3 flex flex-wrap items-center gap-3 animate-in fade-in-0 slide-in-from-bottom-4 duration-200"
+      className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-6 left-1/2 -translate-x-1/2 z-40 w-[calc(100vw-2rem)] sm:w-auto max-w-[calc(100vw-2rem)] bg-card border border-border rounded-2xl px-4 py-3 flex flex-wrap items-center gap-2.5 shadow-sm"
     >
-      <Badge variant="secondary" className="px-3 py-1 font-semibold text-xs whitespace-nowrap">
+      <span className="text-xs font-semibold text-foreground whitespace-nowrap tabular-nums px-1">
         {selectedCount} {selectedCount === 1 ? 'word' : 'words'} selected
-      </Badge>
+      </span>
 
       <div className="flex flex-wrap items-center gap-2">
         {isTrash ? (

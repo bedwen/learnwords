@@ -97,57 +97,62 @@ function AppContent() {
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
     cn(
-      'flex items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-medium transition-all duration-150',
+      'relative flex items-center gap-2 px-3 h-14 text-sm font-medium transition-colors duration-150 border-b-2 -mb-px',
       isActive
-        ? 'bg-secondary text-foreground font-semibold shadow-2xs'
-        : 'text-muted-foreground hover:text-foreground hover:bg-secondary/60'
+        ? 'border-primary text-foreground font-semibold'
+        : 'border-transparent text-muted-foreground hover:text-foreground'
     );
 
   const mobileNavLinkClass = ({ isActive }: { isActive: boolean }) =>
     cn(
-      'flex flex-col items-center justify-center flex-1 py-1 px-1 rounded-lg text-xs font-medium transition-all duration-150',
+      'relative flex flex-col items-center justify-center flex-1 min-h-[54px] py-1.5 px-1 text-[11px] font-medium transition-colors duration-150 touch-manipulation',
       isActive
-        ? 'text-foreground font-semibold bg-secondary/80'
-        : 'text-muted-foreground hover:text-foreground'
+        ? 'text-primary font-semibold'
+        : 'text-muted-foreground active:text-foreground'
     );
 
   return (
-    <div className="min-h-screen bg-background text-foreground transition-colors duration-200">
-        {/* Navigation */}
-        <header className="bg-card/85 backdrop-blur-md border-b border-border sticky top-0 z-40 transition-colors duration-200">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="flex justify-between items-center h-16">
+    <div className="min-h-[100dvh] bg-background text-foreground transition-colors duration-200 flex flex-col">
+        {/* Top Navigation Header (hidden on mobile during immersive /study sessions) */}
+        <header
+          className={cn(
+            'bg-background border-b border-border sticky top-0 z-40 transition-colors duration-200 pt-[env(safe-area-inset-top,0px)]',
+            isStudy && 'hidden md:block'
+          )}
+        >
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="flex justify-between items-center h-14">
               <div className="flex items-center">
-                <Link to="/" className="flex items-center gap-2 group">
-                  <img src={logo} alt="LearnWords" className="h-8 sm:h-9 w-auto dark:hidden transition-transform duration-200 group-hover:scale-102" />
-                  <img src={logoDark} alt="LearnWords" className="h-8 sm:h-9 w-auto hidden dark:block transition-transform duration-200 group-hover:scale-102" />
+                <Link to="/" className="flex items-center gap-2 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md">
+                  <img src={logo} alt="LearnWords" className="h-7 sm:h-8 w-auto dark:hidden" />
+                  <img src={logoDark} alt="LearnWords" className="h-7 sm:h-8 w-auto hidden dark:block" />
                 </Link>
               </div>
 
               {/* Desktop Navigation */}
-              <nav className="hidden md:flex items-center gap-1 sm:gap-2">
+              <nav aria-label="Primary Navigation" className="hidden md:flex items-center gap-1">
                 <NavLink to="/" end className={navLinkClass}>
                   <HomeIcon className="h-4 w-4" />
-                  <span className="hidden sm:inline">Home</span>
+                  <span>Home</span>
                 </NavLink>
                 <NavLink to="/words" className={navLinkClass}>
                   <BookOpen className="h-4 w-4" />
-                  <span className="hidden sm:inline">Words</span>
+                  <span>Words</span>
                 </NavLink>
                 <NavLink to="/study" className={navLinkClass}>
                   <GraduationCap className="h-4 w-4" />
-                  <span className="hidden sm:inline">Study</span>
+                  <span>Study</span>
                 </NavLink>
                 <NavLink to="/statistics" className={navLinkClass}>
                   <BarChart3 className="h-4 w-4" />
-                  <span className="hidden sm:inline">Statistics</span>
+                  <span>Statistics</span>
                 </NavLink>
                 <NavLink to="/data" className={navLinkClass}>
                   <Database className="h-4 w-4" />
-                  <span className="hidden sm:inline">Data</span>
+                  <span>Data</span>
                 </NavLink>
 
-                <div className="ml-1 sm:ml-2 pl-1 sm:pl-2 border-l border-border flex items-center">
+                <div className="ml-3 pl-3 border-l border-border flex items-center">
                   <ThemeToggle />
                 </div>
               </nav>
@@ -163,8 +168,10 @@ function AppContent() {
         {/* Main Content */}
         <main
           className={cn(
-            'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 md:py-6 pb-20 md:pb-6',
-            isStudy && 'pb-0'
+            'w-full max-w-6xl mx-auto flex-1',
+            isStudy
+              ? 'px-0 py-0 md:px-6 lg:px-8 md:py-6'
+              : 'px-4 sm:px-6 lg:px-8 py-4 md:py-8 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:pb-10'
           )}
         >
           <ErrorBoundary>
@@ -181,32 +188,84 @@ function AppContent() {
           </ErrorBoundary>
         </main>
 
-        {/* Mobile Fixed Bottom Navigation Bar */}
-        <nav
-          aria-label="Mobile Navigation"
-          className="fixed bottom-0 left-0 right-0 z-40 bg-card/95 backdrop-blur-md border-t border-border flex items-center justify-around py-2 px-1 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] md:hidden"
-        >
-          <NavLink to="/" end className={mobileNavLinkClass}>
-            <HomeIcon className="h-5 w-5 mb-0.5" />
-            <span className="text-[11px] leading-tight">Home</span>
-          </NavLink>
-          <NavLink to="/words" className={mobileNavLinkClass}>
-            <BookOpen className="h-5 w-5 mb-0.5" />
-            <span className="text-[11px] leading-tight">Words</span>
-          </NavLink>
-          <NavLink to="/study" className={mobileNavLinkClass}>
-            <GraduationCap className="h-5 w-5 mb-0.5" />
-            <span className="text-[11px] leading-tight">Study</span>
-          </NavLink>
-          <NavLink to="/statistics" className={mobileNavLinkClass}>
-            <BarChart3 className="h-5 w-5 mb-0.5" />
-            <span className="text-[11px] leading-tight">Statistics</span>
-          </NavLink>
-          <NavLink to="/data" className={mobileNavLinkClass}>
-            <Database className="h-5 w-5 mb-0.5" />
-            <span className="text-[11px] leading-tight">Data</span>
-          </NavLink>
-        </nav>
+        {/* Mobile Fixed Bottom Navigation Bar (hidden during immersive /study sessions) */}
+        {!isStudy && (
+          <nav
+            aria-label="Mobile Navigation"
+            className="fixed bottom-0 left-0 right-0 z-40 bg-card border-t border-border flex items-stretch justify-around px-1 pb-[env(safe-area-inset-bottom,0px)] md:hidden"
+          >
+            <NavLink to="/" end className={mobileNavLinkClass}>
+              {({ isActive }) => (
+                <>
+                  <span
+                    className={cn(
+                      'absolute top-0 left-1/2 -translate-x-1/2 h-0.5 w-6 rounded-full transition-opacity',
+                      isActive ? 'bg-primary opacity-100' : 'opacity-0'
+                    )}
+                  />
+                  <HomeIcon className="h-5 w-5 mb-0.5" />
+                  <span className="leading-tight">Home</span>
+                </>
+              )}
+            </NavLink>
+            <NavLink to="/words" className={mobileNavLinkClass}>
+              {({ isActive }) => (
+                <>
+                  <span
+                    className={cn(
+                      'absolute top-0 left-1/2 -translate-x-1/2 h-0.5 w-6 rounded-full transition-opacity',
+                      isActive ? 'bg-primary opacity-100' : 'opacity-0'
+                    )}
+                  />
+                  <BookOpen className="h-5 w-5 mb-0.5" />
+                  <span className="leading-tight">Words</span>
+                </>
+              )}
+            </NavLink>
+            <NavLink to="/study" className={mobileNavLinkClass}>
+              {({ isActive }) => (
+                <>
+                  <span
+                    className={cn(
+                      'absolute top-0 left-1/2 -translate-x-1/2 h-0.5 w-6 rounded-full transition-opacity',
+                      isActive ? 'bg-primary opacity-100' : 'opacity-0'
+                    )}
+                  />
+                  <GraduationCap className="h-5 w-5 mb-0.5" />
+                  <span className="leading-tight">Study</span>
+                </>
+              )}
+            </NavLink>
+            <NavLink to="/statistics" className={mobileNavLinkClass}>
+              {({ isActive }) => (
+                <>
+                  <span
+                    className={cn(
+                      'absolute top-0 left-1/2 -translate-x-1/2 h-0.5 w-6 rounded-full transition-opacity',
+                      isActive ? 'bg-primary opacity-100' : 'opacity-0'
+                    )}
+                  />
+                  <BarChart3 className="h-5 w-5 mb-0.5" />
+                  <span className="leading-tight">Stats</span>
+                </>
+              )}
+            </NavLink>
+            <NavLink to="/data" className={mobileNavLinkClass}>
+              {({ isActive }) => (
+                <>
+                  <span
+                    className={cn(
+                      'absolute top-0 left-1/2 -translate-x-1/2 h-0.5 w-6 rounded-full transition-opacity',
+                      isActive ? 'bg-primary opacity-100' : 'opacity-0'
+                    )}
+                  />
+                  <Database className="h-5 w-5 mb-0.5" />
+                  <span className="leading-tight">Data</span>
+                </>
+              )}
+            </NavLink>
+          </nav>
+        )}
       </div>
   );
 }

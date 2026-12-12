@@ -1,8 +1,6 @@
 import {
   CheckCircle2,
   BookOpen,
-  Target,
-  Sparkles,
   RotateCw,
   Languages,
   ArrowRight,
@@ -77,15 +75,15 @@ export function SessionSummary({
   } = calculateSessionMetrics(reviews);
 
   return (
-    <div className="py-12 sm:py-20 flex flex-col items-center justify-center text-center max-w-xl mx-auto w-full px-4">
-      <Card className="w-full border-border p-6 sm:p-8 space-y-6 shadow-sm rounded-3xl bg-card">
+    <div className="py-10 sm:py-16 flex flex-col items-center justify-center text-center max-w-xl mx-auto w-full px-4">
+      <Card className="w-full border-border p-6 sm:p-8 space-y-6 rounded-2xl bg-card">
         {/* Header */}
         <div className="space-y-3">
-          <div className="mx-auto w-16 h-16 rounded-full bg-primary/10 text-primary flex items-center justify-center shadow-xs">
-            <CheckCircle2 className="h-8 w-8" />
+          <div className="mx-auto w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center">
+            <CheckCircle2 className="h-6 w-6" />
           </div>
           <div className="space-y-1">
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+            <h2 className="font-serif text-2xl sm:text-3xl font-medium tracking-tight text-foreground">
               Session Complete!
             </h2>
             <p className="text-sm text-muted-foreground">
@@ -95,70 +93,64 @@ export function SessionSummary({
           </div>
         </div>
 
-        {/* Metrics Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-1">
-          <div className="p-3.5 rounded-2xl bg-secondary/40 border border-border/60 flex flex-col items-center justify-center space-y-1">
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-medium">
-              <BookOpen className="h-3.5 w-3.5 text-primary" />
-              <span>Reviewed</span>
-            </div>
-            <span className="text-2xl font-bold text-foreground" data-testid="metric-total">
+        {/* Calm Editorial Metrics Ledger */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-4 border-y border-border">
+          <div className="flex flex-col items-center justify-center space-y-1">
+            <span className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium">
+              Reviewed
+            </span>
+            <span className="text-2xl font-semibold text-foreground tabular-nums" data-testid="metric-total">
               {total}
             </span>
           </div>
 
-          <div className="p-3.5 rounded-2xl bg-secondary/40 border border-border/60 flex flex-col items-center justify-center space-y-1">
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-medium">
-              <Target className="h-3.5 w-3.5 text-primary" />
-              <span>Accuracy</span>
-            </div>
-            <span className="text-2xl font-bold text-foreground" data-testid="metric-accuracy">
+          <div className="flex flex-col items-center justify-center space-y-1">
+            <span className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium">
+              Accuracy
+            </span>
+            <span className="text-2xl font-semibold text-foreground tabular-nums" data-testid="metric-accuracy">
               {accuracy}%
             </span>
           </div>
 
-          <div className="p-3.5 rounded-2xl bg-secondary/40 border border-border/60 flex flex-col items-center justify-center space-y-1">
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-medium">
-              <Sparkles className="h-3.5 w-3.5 text-recall-good" />
-              <span>Retained</span>
-            </div>
-            <span className="text-2xl font-bold text-recall-good" data-testid="metric-retained">
+          <div className="flex flex-col items-center justify-center space-y-1">
+            <span className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium">
+              Retained
+            </span>
+            <span className="text-2xl font-semibold text-recall-good tabular-nums" data-testid="metric-retained">
               {correctCount}
             </span>
-            <span className="text-2xs text-muted-foreground">Good + Easy</span>
           </div>
 
-          <div className="p-3.5 rounded-2xl bg-secondary/40 border border-border/60 flex flex-col items-center justify-center space-y-1">
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-medium">
-              <RotateCw className="h-3.5 w-3.5 text-recall-again" />
-              <span>Needs Review</span>
-            </div>
-            <span className="text-2xl font-bold text-recall-again" data-testid="metric-needs-review">
+          <div className="flex flex-col items-center justify-center space-y-1">
+            <span className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium">
+              Needs Review
+            </span>
+            <span className="text-2xl font-semibold text-recall-again tabular-nums" data-testid="metric-needs-review">
               {needsReviewCount}
             </span>
-            <span className="text-2xs text-muted-foreground">Again + Hard</span>
           </div>
         </div>
 
         {/* Rating Distribution */}
-        <div className="space-y-2 pt-1 text-left">
-          <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider block text-center">
+        <div className="space-y-2.5 text-left">
+          <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider block text-center">
             Rating Distribution
           </span>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <div className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold bg-recall-again/10 text-recall-again border border-recall-again/20">
+            <div className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold bg-recall-again/10 text-recall-again border border-recall-again/20 tabular-nums">
               <span>Again</span>
               <span data-testid="count-again">{againCount}</span>
             </div>
-            <div className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold bg-recall-hard/10 text-recall-hard border border-recall-hard/20">
+            <div className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold bg-recall-hard/10 text-recall-hard border border-recall-hard/20 tabular-nums">
               <span>Hard</span>
               <span data-testid="count-hard">{hardCount}</span>
             </div>
-            <div className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold bg-recall-good/10 text-recall-good border border-recall-good/20">
+            <div className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold bg-recall-good/10 text-recall-good border border-recall-good/20 tabular-nums">
               <span>Good</span>
               <span data-testid="count-good">{goodCount}</span>
             </div>
-            <div className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold bg-recall-easy/10 text-recall-easy border border-recall-easy/20">
+            <div className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold bg-recall-easy/10 text-recall-easy border border-recall-easy/20 tabular-nums">
               <span>Easy</span>
               <span data-testid="count-easy">{easyCount}</span>
             </div>
@@ -166,10 +158,10 @@ export function SessionSummary({
         </div>
 
         {/* Action Buttons */}
-        <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3 pt-2">
+        <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-2.5 pt-2">
           <Button
             variant="primary"
-            className="w-full sm:w-auto gap-2"
+            className="w-full sm:w-auto min-h-[48px] sm:min-h-0 gap-2"
             onClick={onPracticeAll}
           >
             <RotateCw className="h-4 w-4" />
@@ -180,7 +172,7 @@ export function SessionSummary({
 
           <Button
             variant="outline"
-            className="w-full sm:w-auto gap-2"
+            className="w-full sm:w-auto min-h-[48px] sm:min-h-0 gap-2"
             onClick={onToggleMode}
           >
             {mode === 'sentences' ? (
@@ -198,7 +190,7 @@ export function SessionSummary({
 
           <Button
             variant="ghost"
-            className="w-full sm:w-auto gap-2 text-muted-foreground"
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-0 gap-2 text-muted-foreground"
             onClick={onNavigateHome}
           >
             <span>Home</span>
@@ -207,7 +199,7 @@ export function SessionSummary({
 
           <Button
             variant="ghost"
-            className="w-full sm:w-auto gap-2 text-muted-foreground"
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-0 gap-2 text-muted-foreground"
             onClick={onNavigateWords}
           >
             <BookOpen className="h-4 w-4" />

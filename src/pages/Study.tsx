@@ -4,9 +4,9 @@ import {
   CheckCircle2,
   Folder as FolderIcon,
   RotateCw,
+  ArrowLeft,
   ArrowRight,
   BookOpen,
-  Keyboard,
   ChevronDown,
   Languages,
 } from 'lucide-react';
@@ -14,8 +14,8 @@ import { WordWithState, ReviewRating, Folder, FolderListResponse, StudyMode, Ses
 import { getStudyQueue, submitReview } from '../api/study';
 import { getFolders } from '../api/folders';
 import { getCached, setCached } from '../api/cache';
+import { getNextIntervalPreviews } from '../learning/learningEngine';
 import { useToast } from '../context/ToastContext';
-import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { SentencePracticeView } from '../components/study/SentencePracticeView';
@@ -24,6 +24,42 @@ import { SessionSummary } from '../components/study/SessionSummary';
 interface StudyProps {
   folderId?: string;
 }
+
+const RATING_CONFIG: Array<{
+  rating: ReviewRating;
+  label: string;
+  keyHint: string;
+  className: string;
+}> = [
+  {
+    rating: 'again',
+    label: 'Again',
+    keyHint: '1',
+    className:
+      'bg-recall-again/10 text-recall-again border-recall-again/25 hover:bg-recall-again/18 active:bg-recall-again/25',
+  },
+  {
+    rating: 'hard',
+    label: 'Hard',
+    keyHint: '2',
+    className:
+      'bg-recall-hard/10 text-recall-hard border-recall-hard/25 hover:bg-recall-hard/18 active:bg-recall-hard/25',
+  },
+  {
+    rating: 'good',
+    label: 'Good',
+    keyHint: '3',
+    className:
+      'bg-recall-good/12 text-recall-good border-recall-good/30 hover:bg-recall-good/20 active:bg-recall-good/28',
+  },
+  {
+    rating: 'easy',
+    label: 'Easy',
+    keyHint: '4',
+    className:
+      'bg-recall-easy/10 text-recall-easy border-recall-easy/25 hover:bg-recall-easy/18 active:bg-recall-easy/25',
+  },
+];
 
 export function Study({ folderId }: StudyProps = {}) {
   const navigate = useNavigate();
@@ -37,7 +73,7 @@ export function Study({ folderId }: StudyProps = {}) {
   // State for the current card
   const [isRevealed, setIsRevealed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  // When true, disables CSS transition so the card flips instantly
+  // When true, disables CSS transition so the next card resets cleanly
   const [isTransitioning, setIsTransitioning] = useState(false);
 
   // Folder filtering
@@ -168,11 +204,13 @@ export function Study({ folderId }: StudyProps = {}) {
     if (currentMode !== 'words') return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName ?? '';
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
 
-      if (e.code === 'Space') {
-        e.preventDefault();
+      if (e.code === 'Space' || (e.key === 'Enter' && !['BUTTON', 'A'].includes(tag))) {
         if (!isRevealed && queue.length > 0 && !loading && !submitting) {
+          e.preventDefault();
           setIsRevealed(true);
         }
         return;
@@ -231,22 +269,50 @@ export function Study({ folderId }: StudyProps = {}) {
     setIsRevealed(false);
   };
 
+  const getStatusLabel = (mastery: number) => {
+    const statuses = ['New', 'Learning', 'Familiar', 'Strong', 'Mastered'];
+    return statuses[mastery] || 'New';
+  };
+
+  const MobileExitBar = () => (
+    <div className="flex md:hidden items-center justify-between w-full px-4 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-2 border-b border-border bg-background shrink-0">
+      <button
+        type="button"
+        onClick={() => navigate('/')}
+        className="inline-flex items-center gap-1.5 min-h-[44px] -ml-2 px-2 text-sm font-medium text-muted-foreground hover:text-foreground touch-manipulation"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        <span>Home</span>
+      </button>
+      <span className="text-xs font-medium text-muted-foreground">
+        {currentMode === 'sentences' ? 'Sentence Practice' : 'Study'}
+      </span>
+      <div className="w-14" />
+    </div>
+  );
+
   if (loading && queue.length === 0) {
     return (
-      <div className="py-24 flex flex-col items-center justify-center space-y-4">
-        <div className="h-10 w-10 border-4 border-primary/20 border-t-primary rounded-full animate-spin" />
-        <p className="text-sm text-muted-foreground animate-pulse">Loading study queue...</p>
+      <div className="min-h-[100dvh] md:min-h-[calc(100vh-140px)] flex flex-col">
+        <MobileExitBar />
+        <div className="flex-1 py-24 flex flex-col items-center justify-center space-y-4">
+          <div className="h-8 w-8 border-2 border-border border-t-primary rounded-full animate-spin" />
+          <p className="text-sm text-muted-foreground">Preparing study queue...</p>
+        </div>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="py-24 flex flex-col items-center justify-center text-center space-y-4">
-        <p className="text-destructive font-medium">{error}</p>
-        <Button onClick={() => fetchQueue(false)} variant="outline">
-          Retry
-        </Button>
+      <div className="min-h-[100dvh] md:min-h-[calc(100vh-140px)] flex flex-col">
+        <MobileExitBar />
+        <div className="flex-1 py-24 px-4 flex flex-col items-center justify-center text-center space-y-4">
+          <p className="text-destructive font-medium">{error}</p>
+          <Button onClick={() => fetchQueue(false)} variant="outline">
+            Retry
+          </Button>
+        </div>
       </div>
     );
   }
@@ -254,213 +320,256 @@ export function Study({ folderId }: StudyProps = {}) {
   if (queue.length === 0) {
     if (sessionReviews.length > 0) {
       return (
-        <SessionSummary
-          reviews={sessionReviews}
-          mode={currentMode}
-          folderName={getActiveFolderName()}
-          onPracticeAll={() => fetchQueue(true)}
-          onToggleMode={toggleMode}
-          onNavigateHome={() => navigate('/')}
-          onNavigateWords={() => navigate('/words')}
-        />
+        <div className="min-h-[100dvh] md:min-h-0 flex flex-col">
+          <MobileExitBar />
+          <SessionSummary
+            reviews={sessionReviews}
+            mode={currentMode}
+            folderName={getActiveFolderName()}
+            onPracticeAll={() => fetchQueue(true)}
+            onToggleMode={toggleMode}
+            onNavigateHome={() => navigate('/')}
+            onNavigateWords={() => navigate('/words')}
+          />
+        </div>
       );
     }
 
     if (currentMode === 'sentences') {
       return (
-        <div className="py-20 flex flex-col items-center justify-center text-center max-w-lg mx-auto">
-          <Card className="w-full border-border p-8 space-y-6">
-            <div className="mx-auto w-16 h-16 rounded-full bg-primary/10 text-primary flex items-center justify-center shadow-xs">
-              <CheckCircle2 className="h-8 w-8" />
-            </div>
+        <div className="min-h-[100dvh] md:min-h-0 flex flex-col">
+          <MobileExitBar />
+          <div className="flex-1 py-12 sm:py-20 px-4 flex flex-col items-center justify-center text-center max-w-lg mx-auto w-full">
+            <Card className="w-full p-7 sm:p-9 space-y-6">
+              <div className="mx-auto w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center">
+                <CheckCircle2 className="h-6 w-6" />
+              </div>
 
-            <div className="space-y-2">
-              <h2 className="text-2xl font-bold tracking-tight text-foreground">
-                Sentence Practice Complete!
-              </h2>
-              <p className="text-sm text-muted-foreground">
-                {activeFolderId
-                  ? `No more sentence practice items due in "${getActiveFolderName()}" right now.`
-                  : "Great job! All scheduled sentences with examples are reviewed."}
-              </p>
-            </div>
+              <div className="space-y-2">
+                <h2 className="font-serif text-2xl font-medium tracking-tight text-foreground">
+                  Sentence Practice Complete
+                </h2>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  {activeFolderId
+                    ? `No sentence items due in "${getActiveFolderName()}" right now.`
+                    : 'All scheduled sentences with examples have been reviewed.'}
+                </p>
+              </div>
 
-            <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3 pt-2">
-              <Button
-                variant="primary"
-                className="w-full sm:w-auto gap-2"
-                onClick={() => fetchQueue(true)}
-              >
-                <RotateCw className="h-4 w-4" />
-                <span>Practice All Sentences</span>
-              </Button>
-              <Button
-                variant="outline"
-                className="w-full sm:w-auto gap-2"
-                onClick={toggleMode}
-              >
-                <BookOpen className="h-4 w-4" />
-                <span>Switch to Word Flashcards</span>
-              </Button>
-              <Button
-                variant="ghost"
-                className="w-full sm:w-auto gap-2 text-muted-foreground"
-                onClick={() => navigate('/')}
-              >
-                <span>Home</span>
-                <ArrowRight className="h-4 w-4" />
-              </Button>
-            </div>
-          </Card>
+              <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-2.5 pt-2">
+                <Button
+                  variant="primary"
+                  className="w-full sm:w-auto min-h-[48px] sm:min-h-0 gap-2"
+                  onClick={() => fetchQueue(true)}
+                >
+                  <RotateCw className="h-4 w-4" />
+                  <span>Practice All Sentences</span>
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full sm:w-auto min-h-[48px] sm:min-h-0 gap-2"
+                  onClick={toggleMode}
+                >
+                  <BookOpen className="h-4 w-4" />
+                  <span>Word Flashcards</span>
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 gap-2 text-muted-foreground"
+                  onClick={() => navigate('/')}
+                >
+                  <span>Home</span>
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </Card>
+          </div>
         </div>
       );
     }
 
     return (
-      <div className="py-20 flex flex-col items-center justify-center text-center max-w-lg mx-auto">
-        <Card className="w-full border-border p-8 space-y-6">
-          <div className="mx-auto w-16 h-16 rounded-full bg-primary/10 text-primary flex items-center justify-center shadow-xs">
-            <CheckCircle2 className="h-8 w-8" />
-          </div>
+      <div className="min-h-[100dvh] md:min-h-0 flex flex-col">
+        <MobileExitBar />
+        <div className="flex-1 py-12 sm:py-20 px-4 flex flex-col items-center justify-center text-center max-w-lg mx-auto w-full">
+          <Card className="w-full p-7 sm:p-9 space-y-6">
+            <div className="mx-auto w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center">
+              <CheckCircle2 className="h-6 w-6" />
+            </div>
 
-          <div className="space-y-2">
-            <h2 className="text-2xl font-bold tracking-tight text-foreground">
-              Queue Complete!
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              {activeFolderId
-                ? `No more words due in "${getActiveFolderName()}" right now.`
-                : "Great job! All scheduled reviews for today are finished."}
-            </p>
-          </div>
+            <div className="space-y-2">
+              <h2 className="font-serif text-2xl font-medium tracking-tight text-foreground">
+                Queue Complete
+              </h2>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                {activeFolderId
+                  ? `No more words due in "${getActiveFolderName()}" right now.`
+                  : 'All scheduled reviews for today are finished.'}
+              </p>
+            </div>
 
-          <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3 pt-2">
-            <Button
-              variant="primary"
-              className="w-full sm:w-auto gap-2"
-              onClick={() => fetchQueue(true)}
-            >
-              <RotateCw className="h-4 w-4" />
-              <span>Practice All Words</span>
-            </Button>
-            <Button
-              variant="secondary"
-              className="w-full sm:w-auto gap-2"
-              onClick={() => navigate('/')}
-            >
-              <span>Home</span>
-              <ArrowRight className="h-4 w-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              className="w-full sm:w-auto gap-2 text-muted-foreground"
-              onClick={() => navigate('/words')}
-            >
-              <BookOpen className="h-4 w-4" />
-              <span>Browse Words</span>
-            </Button>
-          </div>
-        </Card>
+            <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-2.5 pt-2">
+              <Button
+                variant="primary"
+                className="w-full sm:w-auto min-h-[48px] sm:min-h-0 gap-2"
+                onClick={() => fetchQueue(true)}
+              >
+                <RotateCw className="h-4 w-4" />
+                <span>Practice All Words</span>
+              </Button>
+              <Button
+                variant="secondary"
+                className="w-full sm:w-auto min-h-[48px] sm:min-h-0 gap-2"
+                onClick={() => navigate('/')}
+              >
+                <span>Home</span>
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                className="w-full sm:w-auto min-h-[44px] sm:min-h-0 gap-2 text-muted-foreground"
+                onClick={() => navigate('/words')}
+              >
+                <BookOpen className="h-4 w-4" />
+                <span>Browse Words</span>
+              </Button>
+            </div>
+          </Card>
+        </div>
       </div>
     );
   }
 
   const currentWord = queue[0];
-
-  const getStatusLabel = (mastery: number) => {
-    const statuses = ['New', 'Learning', 'Familiar', 'Strong', 'Mastered'];
-    return statuses[mastery] || 'New';
-  };
+  const totalInSession = sessionReviews.length + queue.length;
+  const progressPercent = totalInSession > 0 ? Math.round((sessionReviews.length / totalInSession) * 100) : 0;
+  const intervalPreviews = getNextIntervalPreviews(currentWord.learning_state.interval_step);
+  const stageMaxWidth = currentMode === 'sentences' ? 'max-w-[640px]' : 'max-w-[560px]';
 
   return (
-    <div className="flex flex-col justify-between md:justify-center items-center h-[calc(100dvh-8.5rem)] md:h-auto md:min-h-[calc(100vh-140px)] py-1 md:py-6 space-y-2 md:space-y-6 overflow-hidden md:overflow-visible">
-      {/* Session Top Bar: Folder Switcher & Mode Toggle & Queue Count */}
-      <div className={`flex flex-wrap items-center justify-between w-full ${currentMode === 'sentences' ? 'max-w-[620px]' : 'max-w-[540px]'} px-3 py-1.5 rounded-2xl bg-secondary/55 border border-border/60 gap-2 shrink-0`}>
-        <div className="flex items-center gap-2">
-          {/* Folder Switcher */}
-          <div className="relative" ref={switcherRef}>
+    <div
+      className={`flex flex-col items-center w-full ${
+        currentMode === 'words'
+          ? 'h-[100dvh] md:h-auto md:min-h-[calc(100vh-140px)] overflow-hidden md:overflow-visible'
+          : 'min-h-[100dvh] md:min-h-[calc(100vh-140px)]'
+      } md:justify-center`}
+    >
+      {/* Minimal Session Top Bar */}
+      <div
+        className={`w-full ${stageMaxWidth} px-4 md:px-0 pt-[calc(0.5rem+env(safe-area-inset-top,0px))] md:pt-0 pb-2.5 md:pb-3 shrink-0`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+            {/* Mobile-only quiet exit button */}
             <button
               type="button"
-              onClick={() => setFolderSwitcherOpen(!folderSwitcherOpen)}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-card/90 hover:bg-card border border-border/60 transition-all text-foreground shadow-2xs cursor-pointer"
+              onClick={() => navigate('/')}
+              aria-label="Exit study session"
+              className="md:hidden inline-flex items-center justify-center h-10 w-10 -ml-2 rounded-lg text-muted-foreground hover:text-foreground active:bg-secondary/70 transition-colors touch-manipulation shrink-0"
             >
-              <FolderIcon className="h-3.5 w-3.5 text-muted-foreground" />
-              <span>Folder: <strong>{getActiveFolderName()}</strong></span>
-              <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+              <ArrowLeft className="h-5 w-5" />
             </button>
 
-            {folderSwitcherOpen && (
-              <div className="absolute top-full mt-1.5 left-0 bg-card rounded-xl shadow-lg border border-border py-1.5 min-w-[200px] z-50 animate-in fade-in-0 zoom-in-95 duration-150">
-                <button
-                  type="button"
-                  onClick={() => handleFolderSwitch(undefined)}
-                  className={`w-full text-left px-3.5 py-1.5 text-xs hover:bg-secondary transition-colors ${
-                    !activeFolderId ? 'text-foreground font-semibold bg-secondary/50' : 'text-muted-foreground'
-                  }`}
-                >
-                  All Words
-                </button>
-                {folders.map((f) => (
+            {/* Folder Switcher */}
+            <div className="relative" ref={switcherRef}>
+              <button
+                type="button"
+                onClick={() => setFolderSwitcherOpen(!folderSwitcherOpen)}
+                className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-lg text-xs font-medium bg-card hover:bg-secondary/60 border border-border transition-colors text-foreground cursor-pointer touch-manipulation max-w-[165px] sm:max-w-[220px]"
+              >
+                <FolderIcon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                <span className="truncate">{getActiveFolderName()}</span>
+                <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+              </button>
+
+              {folderSwitcherOpen && (
+                <div className="absolute top-full mt-1.5 left-0 bg-card rounded-xl border border-border py-1.5 min-w-[210px] max-h-64 overflow-y-auto z-50">
                   <button
-                    key={f.id}
                     type="button"
-                    onClick={() => handleFolderSwitch(f.id)}
-                    className={`w-full text-left px-3.5 py-1.5 text-xs hover:bg-secondary transition-colors flex items-center gap-2 ${
-                      activeFolderId === f.id ? 'text-foreground font-semibold bg-secondary/50' : 'text-muted-foreground'
+                    onClick={() => handleFolderSwitch(undefined)}
+                    className={`w-full text-left px-3.5 py-2 text-xs hover:bg-secondary/70 transition-colors cursor-pointer ${
+                      !activeFolderId ? 'text-foreground font-semibold bg-secondary/50' : 'text-muted-foreground'
                     }`}
                   >
-                    <span
-                      className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: f.color }}
-                    />
-                    <span>{f.name}</span>
+                    All Words
                   </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => handleFolderSwitch('ungrouped')}
-                  className={`w-full text-left px-3.5 py-1.5 text-xs hover:bg-secondary transition-colors flex items-center gap-2 ${
-                    activeFolderId === 'ungrouped' ? 'text-foreground font-semibold bg-secondary/50' : 'text-muted-foreground'
-                  }`}
-                >
-                  <span className="w-2 h-2 rounded-full shrink-0 bg-muted-foreground" />
-                  <span>Ungrouped</span>
-                </button>
-              </div>
-            )}
+                  {folders.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => handleFolderSwitch(f.id)}
+                      className={`w-full text-left px-3.5 py-2 text-xs hover:bg-secondary/70 transition-colors flex items-center gap-2 cursor-pointer ${
+                        activeFolderId === f.id ? 'text-foreground font-semibold bg-secondary/50' : 'text-muted-foreground'
+                      }`}
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: f.color }}
+                      />
+                      <span className="truncate">{f.name}</span>
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => handleFolderSwitch('ungrouped')}
+                    className={`w-full text-left px-3.5 py-2 text-xs hover:bg-secondary/70 transition-colors flex items-center gap-2 cursor-pointer ${
+                      activeFolderId === 'ungrouped' ? 'text-foreground font-semibold bg-secondary/50' : 'text-muted-foreground'
+                    }`}
+                  >
+                    <span className="w-2 h-2 rounded-full shrink-0 bg-muted-foreground" />
+                    <span>Ungrouped</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Mode Switcher */}
+            <button
+              type="button"
+              onClick={toggleMode}
+              className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-lg text-xs font-medium bg-card hover:bg-secondary/60 border border-border transition-colors text-foreground cursor-pointer touch-manipulation shrink-0"
+              title={currentMode === 'words' ? 'Switch to Sentence Practice' : 'Switch to Word Flashcards'}
+            >
+              {currentMode === 'words' ? (
+                <>
+                  <Languages className="h-3.5 w-3.5 text-primary" />
+                  <span className="hidden sm:inline">Sentences</span>
+                </>
+              ) : (
+                <>
+                  <BookOpen className="h-3.5 w-3.5 text-primary" />
+                  <span className="hidden sm:inline">Flashcards</span>
+                </>
+              )}
+            </button>
           </div>
 
-          {/* Mode Switcher Button */}
-          <button
-            type="button"
-            onClick={toggleMode}
-            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-card/90 hover:bg-card border border-border/60 transition-all text-foreground shadow-2xs cursor-pointer"
-            title={currentMode === 'words' ? 'Switch to Sentence Practice' : 'Switch to Word Flashcards'}
-          >
-            {currentMode === 'words' ? (
-              <>
-                <Languages className="h-3.5 w-3.5 text-primary" />
-                <span>Sentence Practice</span>
-              </>
-            ) : (
-              <>
-                <BookOpen className="h-3.5 w-3.5 text-primary" />
-                <span>Word Flashcards</span>
-              </>
-            )}
-          </button>
+          {/* Quiet Tabular Queue Counter */}
+          <div className="text-xs text-muted-foreground tabular-nums shrink-0 font-medium">
+            <span className="text-foreground">{sessionReviews.length + 1}</span>
+            <span className="mx-0.5">/</span>
+            <span>{totalInSession}</span>
+          </div>
         </div>
 
-        {/* Queue badge */}
-        <div className="flex items-center gap-2">
-          <Badge variant="secondary" className="text-xs font-medium">
-            {queue.length} {queue.length === 1 ? (currentMode === 'sentences' ? 'sentence' : 'word') : (currentMode === 'sentences' ? 'sentences' : 'words')} in queue
-          </Badge>
+        {/* Hairline Session Progress Bar */}
+        <div
+          className="mt-2.5 h-[2px] w-full bg-border/80 rounded-full overflow-hidden"
+          role="progressbar"
+          aria-valuenow={progressPercent}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label="Session progress"
+        >
+          <div
+            className="h-full bg-primary transition-all duration-300 ease-out"
+            style={{ width: `${progressPercent}%` }}
+          />
         </div>
       </div>
 
       {currentMode === 'sentences' ? (
-        <div className="w-full flex justify-center">
+        <div className="w-full flex justify-center px-4 md:px-0 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] md:pb-6">
           <SentencePracticeView
             queue={queue}
             folders={folders}
@@ -470,157 +579,161 @@ export function Study({ folderId }: StudyProps = {}) {
           />
         </div>
       ) : (
-        /* The Flashcard */
-        <div className="flex-1 md:flex-initial w-full max-w-[540px] flex flex-col justify-center min-h-0 py-3 md:py-0">
-          <div className="relative w-full flex-1 md:flex-initial h-full max-h-[460px] md:max-h-none min-h-[300px] md:min-h-[420px] [perspective:1000px]">
-            {queue.length > 2 && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-6 -bottom-3 h-6 rounded-3xl bg-card/50 border border-border/50 shadow-2xs transition-all duration-300"
-              />
-            )}
-            {queue.length > 1 && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-3 -bottom-1.5 h-6 rounded-3xl bg-card/80 border border-border/70 shadow-2xs transition-all duration-300"
-              />
-            )}
-            <div
-              className={`relative w-full h-full md:min-h-[420px] [transform-style:preserve-3d] ${
-                isTransitioning ? '' : 'transition-transform duration-500'
-              } ${isRevealed ? '[transform:rotateY(180deg)]' : ''}`}
-            >
-              {/* FRONT FACE */}
-              <div
-                className="absolute inset-0 [-webkit-backface-visibility:hidden] [backface-visibility:hidden] [transform:rotateY(0deg)] bg-card rounded-3xl shadow-md border border-border px-4 py-4 sm:px-10 sm:py-8 flex flex-col items-center justify-between text-center cursor-pointer select-none"
-                style={{ pointerEvents: isRevealed ? 'none' : 'auto' }}
-                onClick={() => setIsRevealed(true)}
-              >
-                {/* Header info */}
-                <div className="w-full flex items-center justify-between text-xs text-muted-foreground">
-                  <span>{getWordFolderLabels(currentWord)}</span>
-                  <div className="flex items-center gap-1.5 opacity-80">
-                    <Badge variant={currentWord.level}>{currentWord.level}</Badge>
-                    <Badge variant={getStatusLabel(currentWord.learning_state.mastery) as any}>
-                      {getStatusLabel(currentWord.learning_state.mastery)}
-                    </Badge>
-                  </div>
-                </div>
+        /* Editorial Flashcard Stage + Bottom Thumb-Zone Action Dock */
+        <div className="flex-1 md:flex-initial w-full max-w-[560px] flex flex-col justify-between px-4 md:px-0 min-h-0">
+          {/* Card Stage */}
+          <div className="flex-1 md:flex-initial flex flex-col justify-center min-h-0 py-3 md:py-2">
+            <div className="relative w-full flex-1 md:flex-initial h-full max-h-[460px] md:max-h-none min-h-[280px] md:min-h-[380px] [perspective:1200px]">
+              {/* Subtle Tactile Card Stack Depth */}
+              {queue.length > 2 && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-7 -bottom-2.5 h-5 rounded-b-2xl bg-card/50 border border-t-0 border-border/60 transition-opacity duration-300"
+                />
+              )}
+              {queue.length > 1 && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-3.5 -bottom-1.5 h-5 rounded-b-2xl bg-card/85 border border-t-0 border-border/80 transition-opacity duration-300"
+                />
+              )}
 
-                {/* English Word */}
-                <div className="flex-1 flex flex-col justify-center items-center w-full py-3 sm:py-6">
-                  <h2 className="text-3xl sm:text-5xl font-bold tracking-tight text-foreground break-words w-full">
-                    {currentWord.word}
-                  </h2>
-                  {currentWord.part_of_speech && (
-                    <span className="text-sm text-muted-foreground font-medium italic mt-2">
-                      ({currentWord.part_of_speech})
+              <div
+                className={`relative w-full h-full md:min-h-[380px] [transform-style:preserve-3d] ${
+                  isTransitioning ? '' : 'transition-transform duration-300 ease-out'
+                } ${isRevealed ? '[transform:rotateY(180deg)]' : ''}`}
+              >
+                {/* FRONT FACE — Serene, distraction-free recall cue */}
+                <div
+                  className="absolute inset-0 [-webkit-backface-visibility:hidden] [backface-visibility:hidden] [transform:rotateY(0deg)] bg-card rounded-2xl border border-border px-6 py-6 sm:px-10 sm:py-8 flex flex-col items-center justify-between text-center cursor-pointer select-none"
+                  style={{ pointerEvents: isRevealed ? 'none' : 'auto' }}
+                  onClick={() => setIsRevealed(true)}
+                >
+                  {/* Quiet Metadata Whisper */}
+                  <div className="w-full flex items-center justify-between text-xs text-muted-foreground">
+                    <span className="truncate max-w-[60%]">{getWordFolderLabels(currentWord)}</span>
+                    <span className="shrink-0 tabular-nums">
+                      {currentWord.level} · {getStatusLabel(currentWord.learning_state.mastery)}
                     </span>
-                  )}
-                </div>
-
-                {/* Flip Action */}
-                <div className="w-full flex flex-col items-center gap-2 pt-2">
-                  <Button
-                    variant="primary"
-                    size="lg"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setIsRevealed(true);
-                    }}
-                    className="w-full sm:w-auto rounded-full px-8 py-2.5 font-semibold shadow-xs"
-                  >
-                    SHOW ANSWER
-                  </Button>
-                  <span className="text-xs text-muted-foreground flex items-center gap-1">
-                    <Keyboard className="h-3 w-3" /> Press <strong className="font-semibold text-foreground">Space</strong> to flip
-                  </span>
-                </div>
-              </div>
-
-              {/* BACK FACE */}
-              <div
-                className="absolute inset-0 [-webkit-backface-visibility:hidden] [backface-visibility:hidden] [transform:rotateY(180deg)] bg-card rounded-3xl shadow-md border border-border px-4 py-3 sm:px-10 sm:py-7 flex flex-col items-center text-center overflow-hidden"
-                style={{ pointerEvents: isRevealed ? 'auto' : 'none' }}
-              >
-                {/* Word Header */}
-                <div className="w-full flex items-center justify-between border-b border-border pb-2 sm:pb-3 mb-2 sm:mb-4 text-xs text-muted-foreground shrink-0">
-                  <span className="font-semibold text-foreground text-sm">{currentWord.word}</span>
-                  <Badge variant={currentWord.level}>{currentWord.level}</Badge>
-                </div>
-
-                {/* Scrollable details */}
-                <div className="flex-1 w-full min-h-0 overflow-y-auto my-auto pr-1 space-y-2.5 sm:space-y-4 text-center overscroll-contain">
-                  <div className="space-y-1">
-                    <p className="text-xl sm:text-2xl font-bold text-foreground break-words">
-                      {currentWord.meaning}
-                    </p>
                   </div>
 
-                  {(currentWord.example_sentence || currentWord.example_translation) && (
-                    <div className="p-2.5 sm:p-3.5 rounded-xl bg-secondary/50 border border-border/60 text-left space-y-1 sm:space-y-1.5">
-                      {currentWord.example_sentence && (
-                        <p className="font-serif text-sm sm:text-base text-foreground italic leading-relaxed">
-                          "{currentWord.example_sentence}"
-                        </p>
-                      )}
-                      {currentWord.example_translation && (
-                        <p className="text-2xs sm:text-xs text-muted-foreground">
-                          {currentWord.example_translation}
-                        </p>
+                  {/* Primary Recall Cue in Literary Serif */}
+                  <div className="flex-1 flex flex-col justify-center items-center w-full py-6">
+                    <h1 className="font-serif text-4xl sm:text-5xl font-medium tracking-tight text-foreground break-words w-full leading-tight">
+                      {currentWord.word}
+                    </h1>
+                    {currentWord.part_of_speech && (
+                      <span className="font-serif italic text-sm sm:text-base text-muted-foreground mt-2.5">
+                        {currentWord.part_of_speech}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Subtle Tap Cue */}
+                  <div className="text-[11px] text-muted-foreground/75">
+                    Tap card to reveal
+                  </div>
+                </div>
+
+                {/* BACK FACE — Clean Editorial Meaning & Context */}
+                <div
+                  className="absolute inset-0 [-webkit-backface-visibility:hidden] [backface-visibility:hidden] [transform:rotateY(180deg)] bg-card rounded-2xl border border-border px-6 py-5 sm:px-10 sm:py-8 flex flex-col items-center text-center overflow-hidden"
+                  style={{ pointerEvents: isRevealed ? 'auto' : 'none' }}
+                >
+                  {/* Word Header */}
+                  <div className="w-full flex items-baseline justify-between border-b border-border pb-3 mb-4 shrink-0 gap-3">
+                    <div className="flex items-baseline gap-2 min-w-0">
+                      <span className="font-serif text-lg sm:text-xl font-medium text-foreground truncate">
+                        {currentWord.word}
+                      </span>
+                      {currentWord.part_of_speech && (
+                        <span className="font-serif italic text-xs text-muted-foreground shrink-0">
+                          {currentWord.part_of_speech}
+                        </span>
                       )}
                     </div>
-                  )}
+                    <span className="text-xs text-muted-foreground shrink-0">
+                      {currentWord.level}
+                    </span>
+                  </div>
 
-                  {currentWord.notes && (
-                    <div className="p-2 sm:p-2.5 rounded-lg bg-muted/40 text-left">
-                      <p className="text-xs text-muted-foreground">
-                        <strong className="text-foreground">Note:</strong> {currentWord.notes}
+                  {/* Scrollable Reveal Content */}
+                  <div className="flex-1 w-full min-h-0 overflow-y-auto overscroll-contain flex flex-col justify-center space-y-5 text-left py-1">
+                    <div>
+                      <p className="text-xl sm:text-2xl font-medium text-foreground leading-snug break-words text-center">
+                        {currentWord.meaning}
                       </p>
                     </div>
-                  )}
-                </div>
 
-                {/* SRS Rating Buttons with Keyboard Shortcuts */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5 w-full mt-auto pt-2.5 sm:pt-4 border-t border-border shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleRating('again')}
-                    className="flex flex-col items-center justify-center min-h-[46px] sm:min-h-[52px] py-1.5 sm:py-2 px-2 rounded-xl hover:-translate-y-0.5 font-medium text-xs transition-all bg-recall-again/10 text-recall-again border border-recall-again/25 hover:bg-recall-again/20 active:scale-95 cursor-pointer touch-manipulation"
-                  >
-                    <span className="font-bold text-sm">Again</span>
-                    <span className="text-2xs opacity-70 mt-0.5 sm:inline">[1]</span>
-                  </button>
+                    {(currentWord.example_sentence || currentWord.example_translation) && (
+                      <div className="border-l-2 border-primary/35 pl-4 py-0.5 space-y-1.5">
+                        {currentWord.example_sentence && (
+                          <p className="font-serif italic text-sm sm:text-base text-foreground leading-relaxed">
+                            &ldquo;{currentWord.example_sentence}&rdquo;
+                          </p>
+                        )}
+                        {currentWord.example_translation && (
+                          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                            {currentWord.example_translation}
+                          </p>
+                        )}
+                      </div>
+                    )}
 
-                  <button
-                    type="button"
-                    onClick={() => handleRating('hard')}
-                    className="flex flex-col items-center justify-center min-h-[46px] sm:min-h-[52px] py-1.5 sm:py-2 px-2 rounded-xl hover:-translate-y-0.5 font-medium text-xs transition-all bg-recall-hard/10 text-recall-hard border border-recall-hard/25 hover:bg-recall-hard/20 active:scale-95 cursor-pointer touch-manipulation"
-                  >
-                    <span className="font-bold text-sm">Hard</span>
-                    <span className="text-2xs opacity-70 mt-0.5 sm:inline">[2]</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleRating('good')}
-                    className="flex flex-col items-center justify-center min-h-[46px] sm:min-h-[52px] py-1.5 sm:py-2 px-2 rounded-xl hover:-translate-y-0.5 font-medium text-xs transition-all bg-recall-good/12 text-recall-good border border-recall-good/30 hover:bg-recall-good/22 active:scale-95 cursor-pointer touch-manipulation"
-                  >
-                    <span className="font-bold text-sm">Good</span>
-                    <span className="text-2xs opacity-70 mt-0.5 sm:inline">[3]</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleRating('easy')}
-                    className="flex flex-col items-center justify-center min-h-[46px] sm:min-h-[52px] py-1.5 sm:py-2 px-2 rounded-xl hover:-translate-y-0.5 font-medium text-xs transition-all bg-recall-easy/10 text-recall-easy border border-recall-easy/25 hover:bg-recall-easy/20 active:scale-95 cursor-pointer touch-manipulation"
-                  >
-                    <span className="font-bold text-sm">Easy</span>
-                    <span className="text-2xs opacity-70 mt-0.5 sm:inline">[4]</span>
-                  </button>
+                    {currentWord.notes && (
+                      <div className="rounded-xl bg-secondary/50 px-3.5 py-2.5 text-xs text-muted-foreground leading-relaxed">
+                        <span className="font-medium text-foreground">Note: </span>
+                        {currentWord.notes}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
+          </div>
+
+          {/* Bottom Thumb-Zone Action Dock */}
+          <div className="w-full shrink-0 pt-3 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] md:pt-5 md:pb-2">
+            {!isRevealed ? (
+              <div className="flex flex-col items-center gap-2.5">
+                <Button
+                  variant="primary"
+                  size="lg"
+                  onClick={() => setIsRevealed(true)}
+                  className="w-full min-h-[52px] rounded-xl text-sm font-semibold"
+                >
+                  Show Answer
+                </Button>
+                <span className="hidden md:inline-block text-xs text-muted-foreground">
+                  Press <kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[11px] font-sans text-foreground">Space</kbd> or <kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[11px] font-sans text-foreground">Enter</kbd> to flip
+                </span>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 w-full">
+                  {RATING_CONFIG.map(({ rating, label, keyHint, className }) => (
+                    <button
+                      key={rating}
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => handleRating(rating)}
+                      className={`relative flex flex-col items-center justify-center min-h-[56px] sm:min-h-[60px] py-2 px-3 rounded-xl border transition-colors cursor-pointer touch-manipulation disabled:opacity-50 ${className}`}
+                    >
+                      <span className="font-semibold text-sm leading-tight">{label}</span>
+                      <span className="text-[11px] opacity-80 mt-0.5 tabular-nums">
+                        {intervalPreviews[rating]}
+                      </span>
+                      <span className="hidden sm:inline-block absolute top-1.5 right-2 text-[10px] opacity-55 font-mono">
+                        {keyHint}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <p className="hidden md:block text-center text-xs text-muted-foreground">
+                  Rate recall with keys <kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[11px] font-sans text-foreground">1</kbd>–<kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[11px] font-sans text-foreground">4</kbd>
+                </p>
+              </div>
+            )}
           </div>
         </div>
       )}
