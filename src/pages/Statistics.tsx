@@ -59,9 +59,6 @@ export function Statistics() {
     }
   };
 
-  const correctRatio =
-    stats.totalReviews > 0 ? Math.round((stats.totalCorrect / stats.totalReviews) * 100) : 0;
-
   return (
     <div className="max-w-5xl mx-auto space-y-6 sm:space-y-8">
       {/* Editorial Header */}
@@ -74,9 +71,9 @@ export function Statistics() {
         </p>
       </div>
 
-      {/* Unified Editorial Summary Ledger (Replaces 4-Card SaaS KPI Grid) */}
+      {/* Unified Editorial Summary Ledger */}
       <Card className="p-5 sm:p-6">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-5 sm:gap-6 md:divide-x md:divide-border">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 sm:gap-6 sm:divide-x sm:divide-border">
           <div className="space-y-1">
             <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
               Total Vocabulary
@@ -87,7 +84,7 @@ export function Statistics() {
             <p className="text-xs text-muted-foreground">Registered words</p>
           </div>
 
-          <div className="space-y-1 md:pl-6">
+          <div className="space-y-1 sm:pl-6">
             <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
               Total Reviews
             </p>
@@ -97,26 +94,16 @@ export function Statistics() {
             <p className="text-xs text-muted-foreground">Completed retrievals</p>
           </div>
 
-          <div className="space-y-1 md:pl-6">
+          <div className="space-y-1 sm:pl-6">
             <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
               Review Accuracy
             </p>
-            <p className="text-2xl sm:text-3xl font-semibold text-foreground tabular-nums">
+            <p className="text-2xl sm:text-3xl font-semibold text-recall-good tabular-nums">
               {stats.accuracy}%
             </p>
             <p className="text-xs text-muted-foreground tabular-nums">
               {stats.totalCorrect.toLocaleString()} recalled · {stats.totalWrong.toLocaleString()} recalibrated
             </p>
-          </div>
-
-          <div className="space-y-1 md:pl-6">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-              Retention Ratio
-            </p>
-            <p className="text-2xl sm:text-3xl font-semibold text-recall-good tabular-nums">
-              {correctRatio}%
-            </p>
-            <p className="text-xs text-muted-foreground">Successful recall rate</p>
           </div>
         </div>
       </Card>

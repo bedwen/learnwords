@@ -36,28 +36,28 @@ const RATING_CONFIG: Array<{
     label: 'Again',
     keyHint: '1',
     className:
-      'bg-recall-again/10 text-recall-again border-recall-again/25 hover:bg-recall-again/18 active:bg-recall-again/25',
+      'bg-recall-again/10 text-recall-again border-recall-again/25 hover:bg-recall-again/15 active:bg-recall-again/25',
   },
   {
     rating: 'hard',
     label: 'Hard',
     keyHint: '2',
     className:
-      'bg-recall-hard/10 text-recall-hard border-recall-hard/25 hover:bg-recall-hard/18 active:bg-recall-hard/25',
+      'bg-recall-hard/10 text-recall-hard border-recall-hard/25 hover:bg-recall-hard/15 active:bg-recall-hard/25',
   },
   {
     rating: 'good',
     label: 'Good',
     keyHint: '3',
     className:
-      'bg-recall-good/12 text-recall-good border-recall-good/30 hover:bg-recall-good/20 active:bg-recall-good/28',
+      'bg-recall-good/10 text-recall-good border-recall-good/30 hover:bg-recall-good/15 active:bg-recall-good/25',
   },
   {
     rating: 'easy',
     label: 'Easy',
     keyHint: '4',
     className:
-      'bg-recall-easy/10 text-recall-easy border-recall-easy/25 hover:bg-recall-easy/18 active:bg-recall-easy/25',
+      'bg-recall-easy/10 text-recall-easy border-recall-easy/25 hover:bg-recall-easy/15 active:bg-recall-easy/25',
   },
 ];
 
@@ -181,7 +181,23 @@ export function Study({ folderId }: StudyProps = {}) {
       try {
         setIsTransitioning(true);
         setIsRevealed(false);
-        setQueue((prev) => prev.slice(1));
+        setQueue((prev) => {
+          const rest = prev.slice(1);
+          if (rating === 'again') {
+            const requeuedWord: WordWithState = {
+              ...currentWord,
+              learning_state: {
+                ...currentWord.learning_state,
+                ...(currentMode === 'sentences'
+                  ? { sentence_interval_step: 0 }
+                  : { interval_step: 0 }),
+              },
+            };
+            const insertAt = Math.min(3, rest.length);
+            return [...rest.slice(0, insertAt), requeuedWord, ...rest.slice(insertAt)];
+          }
+          return rest;
+        });
 
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
@@ -619,7 +635,7 @@ export function Study({ folderId }: StudyProps = {}) {
 
                   {/* Primary Recall Cue in Literary Serif */}
                   <div className="flex-1 flex flex-col justify-center items-center w-full py-6">
-                    <h1 className="font-serif text-4xl sm:text-5xl font-medium tracking-tight text-foreground break-words w-full leading-tight">
+                    <h1 className="font-serif text-4xl sm:text-5xl font-medium tracking-tight text-foreground break-words w-full leading-tight select-text">
                       {currentWord.word}
                     </h1>
                     {currentWord.part_of_speech && (
@@ -643,7 +659,7 @@ export function Study({ folderId }: StudyProps = {}) {
                   {/* Word Header */}
                   <div className="w-full flex items-baseline justify-between border-b border-border pb-3 mb-4 shrink-0 gap-3">
                     <div className="flex items-baseline gap-2 min-w-0">
-                      <span className="font-serif text-lg sm:text-xl font-medium text-foreground truncate">
+                      <span className="font-serif text-lg sm:text-xl font-medium text-foreground truncate select-text">
                         {currentWord.word}
                       </span>
                       {currentWord.part_of_speech && (
@@ -660,7 +676,7 @@ export function Study({ folderId }: StudyProps = {}) {
                   {/* Scrollable Reveal Content */}
                   <div className="flex-1 w-full min-h-0 overflow-y-auto overscroll-contain flex flex-col justify-center space-y-5 text-left py-1">
                     <div>
-                      <p className="text-xl sm:text-2xl font-medium text-foreground leading-snug break-words text-center">
+                      <p className="text-xl sm:text-2xl font-medium text-foreground leading-snug break-words text-center select-text">
                         {currentWord.meaning}
                       </p>
                     </div>
@@ -668,12 +684,12 @@ export function Study({ folderId }: StudyProps = {}) {
                     {(currentWord.example_sentence || currentWord.example_translation) && (
                       <div className="border-l-2 border-primary/35 pl-4 py-0.5 space-y-1.5">
                         {currentWord.example_sentence && (
-                          <p className="font-serif italic text-sm sm:text-base text-foreground leading-relaxed">
+                          <p className="font-serif italic text-sm sm:text-base text-foreground leading-relaxed select-text">
                             &ldquo;{currentWord.example_sentence}&rdquo;
                           </p>
                         )}
                         {currentWord.example_translation && (
-                          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed select-text">
                             {currentWord.example_translation}
                           </p>
                         )}
@@ -681,7 +697,7 @@ export function Study({ folderId }: StudyProps = {}) {
                     )}
 
                     {currentWord.notes && (
-                      <div className="rounded-xl bg-secondary/50 px-3.5 py-2.5 text-xs text-muted-foreground leading-relaxed">
+                      <div className="rounded-xl bg-secondary/50 px-3.5 py-2.5 text-xs text-muted-foreground leading-relaxed select-text">
                         <span className="font-medium text-foreground">Note: </span>
                         {currentWord.notes}
                       </div>
@@ -720,10 +736,10 @@ export function Study({ folderId }: StudyProps = {}) {
                       className={`relative flex flex-col items-center justify-center min-h-[56px] sm:min-h-[60px] py-2 px-3 rounded-xl border transition-colors cursor-pointer touch-manipulation disabled:opacity-50 ${className}`}
                     >
                       <span className="font-semibold text-sm leading-tight">{label}</span>
-                      <span className="text-[11px] opacity-80 mt-0.5 tabular-nums">
+                      <span className="text-[11px] opacity-90 mt-0.5 tabular-nums">
                         {intervalPreviews[rating]}
                       </span>
-                      <span className="hidden sm:inline-block absolute top-1.5 right-2 text-[10px] opacity-55 font-mono">
+                      <span className="hidden sm:inline-block absolute top-1.5 right-2 text-[10px] opacity-75 font-mono">
                         {keyHint}
                       </span>
                     </button>

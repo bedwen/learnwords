@@ -61,7 +61,7 @@ export function Modal({ isOpen, onClose, title, description, children, className
           </div>
           <button
             onClick={onClose}
-            className="inline-flex items-center justify-center h-9 w-9 -mr-1.5 -mt-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors focus:outline-none focus:ring-2 focus:ring-ring touch-manipulation"
+            className="inline-flex items-center justify-center h-11 w-11 sm:h-9 sm:w-9 -mr-2 -mt-2 sm:-mr-1.5 sm:-mt-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors focus:outline-none focus:ring-2 focus:ring-ring touch-manipulation shrink-0"
             aria-label="Close modal"
           >
             <X className="h-4 w-4" />

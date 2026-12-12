@@ -24,15 +24,15 @@ const badgeVariants = cva(
         C2: 'bg-emerald-700/20 text-emerald-800 dark:text-emerald-200 border border-emerald-600/40',
         // Learning Statuses — Organic Maturation Progression
         New: 'bg-stone-500/10 text-stone-600 dark:text-stone-300 border border-stone-500/20',
-        Learning: 'bg-amber-500/12 text-amber-800 dark:text-amber-300 border border-amber-500/25',
-        Familiar: 'bg-teal-600/12 text-teal-800 dark:text-teal-300 border border-teal-600/25',
-        Strong: 'bg-emerald-600/12 text-emerald-800 dark:text-emerald-300 border border-emerald-600/25',
-        Mastered: 'bg-indigo-600/12 text-indigo-800 dark:text-indigo-300 border border-indigo-600/25',
+        Learning: 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-500/25',
+        Familiar: 'bg-teal-600/10 text-teal-800 dark:text-teal-300 border border-teal-600/25',
+        Strong: 'bg-emerald-600/10 text-emerald-800 dark:text-emerald-300 border border-emerald-600/25',
+        Mastered: 'bg-indigo-600/10 text-indigo-800 dark:text-indigo-300 border border-indigo-600/25',
         // Psychological Recall Variants
-        again: 'bg-recall-again/12 text-recall-again border border-recall-again/25',
-        hard: 'bg-recall-hard/12 text-recall-hard border border-recall-hard/25',
-        good: 'bg-recall-good/12 text-recall-good border border-recall-good/25',
-        easy: 'bg-recall-easy/12 text-recall-easy border border-recall-easy/25',
+        again: 'bg-recall-again/10 text-recall-again border border-recall-again/25',
+        hard: 'bg-recall-hard/10 text-recall-hard border border-recall-hard/25',
+        good: 'bg-recall-good/10 text-recall-good border border-recall-good/25',
+        easy: 'bg-recall-easy/10 text-recall-easy border border-recall-easy/25',
       },
     },
     defaultVariants: {

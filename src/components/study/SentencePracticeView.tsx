@@ -29,28 +29,28 @@ const RATING_CONFIG: Array<{
     label: 'Again',
     keyHint: '1',
     className:
-      'bg-recall-again/10 text-recall-again border-recall-again/25 hover:bg-recall-again/18 active:bg-recall-again/25',
+      'bg-recall-again/10 text-recall-again border-recall-again/25 hover:bg-recall-again/15 active:bg-recall-again/25',
   },
   {
     rating: 'hard',
     label: 'Hard',
     keyHint: '2',
     className:
-      'bg-recall-hard/10 text-recall-hard border-recall-hard/25 hover:bg-recall-hard/18 active:bg-recall-hard/25',
+      'bg-recall-hard/10 text-recall-hard border-recall-hard/25 hover:bg-recall-hard/15 active:bg-recall-hard/25',
   },
   {
     rating: 'good',
     label: 'Good',
     keyHint: '3',
     className:
-      'bg-recall-good/12 text-recall-good border-recall-good/30 hover:bg-recall-good/20 active:bg-recall-good/28',
+      'bg-recall-good/10 text-recall-good border-recall-good/30 hover:bg-recall-good/15 active:bg-recall-good/25',
   },
   {
     rating: 'easy',
     label: 'Easy',
     keyHint: '4',
     className:
-      'bg-recall-easy/10 text-recall-easy border-recall-easy/25 hover:bg-recall-easy/18 active:bg-recall-easy/25',
+      'bg-recall-easy/10 text-recall-easy border-recall-easy/25 hover:bg-recall-easy/15 active:bg-recall-easy/25',
   },
 ];
 
@@ -274,18 +274,20 @@ export function SentencePracticeView({
             <span className="uppercase tracking-[0.12em] text-muted-foreground font-medium">
               {direction === 'sentence_to_translation' ? 'Translate Sentence' : 'Write Sentence'}
             </span>
-            <span className="text-muted-foreground">
-              Target:{' '}
-              <strong className="font-serif font-medium text-foreground text-sm">
-                {currentWord.word}
-              </strong>
-              {currentWord.part_of_speech && (
-                <span className="font-serif italic ml-1">({currentWord.part_of_speech})</span>
-              )}
-            </span>
+            {!(direction === 'translation_to_sentence' && !isRevealed) && (
+              <span className="text-muted-foreground">
+                Target:{' '}
+                <strong className="font-serif font-medium text-foreground text-sm select-text">
+                  {currentWord.word}
+                </strong>
+                {currentWord.part_of_speech && (
+                  <span className="font-serif italic ml-1">({currentWord.part_of_speech})</span>
+                )}
+              </span>
+            )}
           </div>
 
-          <p className="font-serif text-xl sm:text-2xl text-foreground leading-relaxed">
+          <p className="font-serif text-xl sm:text-2xl text-foreground leading-relaxed select-text">
             &ldquo;{promptSentence}&rdquo;
           </p>
         </div>
@@ -307,7 +309,7 @@ export function SentencePracticeView({
               placeholder={
                 direction === 'sentence_to_translation'
                   ? 'Write your translation...'
-                  : `Write a sentence using "${currentWord.word}"...`
+                  : 'Write the sentence in English...'
               }
               className="w-full rounded-xl border border-input bg-background px-4 py-3 text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:border-primary transition-colors resize-none"
             />
@@ -336,7 +338,7 @@ export function SentencePracticeView({
                   <Check className="h-3.5 w-3.5" />
                   <span>Reference</span>
                 </div>
-                <p className="font-serif text-base text-foreground leading-relaxed">
+                <p className="font-serif text-base text-foreground leading-relaxed select-text">
                   {referenceAnswer}
                 </p>
               </div>
@@ -345,7 +347,7 @@ export function SentencePracticeView({
                 <div className="text-xs font-medium text-muted-foreground">
                   Your Answer
                 </div>
-                <p className="text-sm sm:text-base text-foreground break-words leading-relaxed">
+                <p className="text-sm sm:text-base text-foreground break-words leading-relaxed select-text">
                   {input.trim() ? input : <span className="text-muted-foreground italic">(No text entered)</span>}
                 </p>
               </div>
@@ -354,13 +356,13 @@ export function SentencePracticeView({
             {/* Target Word Details */}
             <div className="p-3.5 rounded-xl bg-secondary/40 border border-border/70 text-left flex flex-col sm:flex-row sm:items-baseline justify-between gap-1.5 text-xs">
               <div>
-                <strong className="font-serif font-medium text-foreground text-sm mr-2">
+                <strong className="font-serif font-medium text-foreground text-sm mr-2 select-text">
                   {currentWord.word}
                 </strong>
-                <span className="text-muted-foreground">{currentWord.meaning}</span>
+                <span className="text-muted-foreground select-text">{currentWord.meaning}</span>
               </div>
               {currentWord.notes && (
-                <div className="text-muted-foreground">
+                <div className="text-muted-foreground select-text">
                   <span className="font-medium text-foreground">Note:</span> {currentWord.notes}
                 </div>
               )}
@@ -378,10 +380,10 @@ export function SentencePracticeView({
                     className={`relative flex flex-col items-center justify-center min-h-[54px] py-2 px-3 rounded-xl border transition-colors cursor-pointer touch-manipulation disabled:opacity-50 ${className}`}
                   >
                     <span className="font-semibold text-sm leading-tight">{label}</span>
-                    <span className="text-[11px] opacity-80 mt-0.5 tabular-nums">
+                    <span className="text-[11px] opacity-90 mt-0.5 tabular-nums">
                       {intervalPreviews[rating]}
                     </span>
-                    <span className="hidden sm:inline-block absolute top-1.5 right-2 text-[10px] opacity-55 font-mono">
+                    <span className="hidden sm:inline-block absolute top-1.5 right-2 text-[10px] opacity-75 font-mono">
                       {keyHint}
                     </span>
                   </button>

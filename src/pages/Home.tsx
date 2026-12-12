@@ -349,7 +349,7 @@ export function Home() {
                 <button
                   key={stat.level}
                   type="button"
-                  onClick={() => navigate('/words')}
+                  onClick={() => navigate(`/words?level=${stat.level}`)}
                   className="w-full py-3 first:pt-1 last:pb-1 flex items-center gap-4 text-left hover:bg-secondary/40 -mx-2 px-2 rounded-lg transition-colors cursor-pointer touch-manipulation"
                 >
                   <span className="w-7 text-xs font-semibold tracking-wide text-foreground shrink-0">

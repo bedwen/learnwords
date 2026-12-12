@@ -23,7 +23,7 @@ export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
           key={toast.id}
           role={toast.type === 'error' ? 'alert' : 'status'}
           data-toast-type={toast.type}
-          className="pointer-events-auto bg-card text-surface-900 border border-surface-200 dark:border-surface-800 shadow-md rounded-lg px-4 py-3 text-sm flex items-center justify-between gap-3 transition-colors duration-200"
+          className="pointer-events-auto bg-card text-card-foreground border border-border shadow-md rounded-xl px-4 py-3 text-sm flex items-center justify-between gap-3 transition-colors duration-200"
         >
           <div className="flex items-center gap-3 min-w-0">
             <span className={`h-2 w-2 shrink-0 rounded-full ${indicatorClass[toast.type]}`} aria-hidden="true" />
@@ -32,7 +32,7 @@ export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
           <button
             type="button"
             onClick={() => onDismiss(toast.id)}
-            className="shrink-0 text-surface-400 hover:text-surface-900 transition-colors text-lg leading-none"
+            className="shrink-0 inline-flex items-center justify-center h-8 w-8 -mr-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors text-lg leading-none touch-manipulation"
             aria-label="Dismiss notification"
           >
             ×

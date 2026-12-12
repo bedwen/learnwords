@@ -1,5 +1,7 @@
-import { useEffect } from 'react';
-import { Routes, Route, Navigate, NavLink, Link, useLocation } from 'react-router-dom';
+import { useEffect, useRef } from 'react';
+import { Routes, Route, Navigate, NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
 import {
   Home as HomeIcon,
   BookOpen,
@@ -25,8 +27,43 @@ import { cn } from './lib/utils';
 
 function AppContent() {
   const location = useLocation();
+  const navigate = useNavigate();
+  const locationRef = useRef(location);
+  locationRef.current = location;
   const isStudy = location.pathname.startsWith('/study');
   const toast = useToast();
+
+  // Android hardware Back button handling (native Capacitor platforms only)
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    let listenerHandle: { remove: () => Promise<void> } | null = null;
+    let cancelled = false;
+
+    CapacitorApp.addListener('backButton', ({ canGoBack }) => {
+      const currentPath = locationRef.current.pathname;
+      if (currentPath !== '/' && currentPath !== '/home') {
+        if (canGoBack || window.history.length > 1) {
+          navigate(-1);
+        } else {
+          navigate('/', { replace: true });
+        }
+      } else {
+        CapacitorApp.exitApp();
+      }
+    }).then((handle) => {
+      if (cancelled) {
+        handle.remove();
+      } else {
+        listenerHandle = handle;
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      listenerHandle?.remove();
+    };
+  }, [navigate]);
 
   useEffect(() => {
     if (isMobileApp()) {

@@ -134,7 +134,7 @@ export function WordsTable({
                       </TableCell>
                       <TableCell className="px-5 py-3.5">
                         <div className="flex items-baseline gap-2">
-                          <span className="font-serif text-base font-medium text-foreground">{word.word}</span>
+                          <span className="font-serif text-base font-medium text-foreground select-text">{word.word}</span>
                           {word.part_of_speech && (
                             <span className="font-serif text-xs text-muted-foreground italic">
                               {word.part_of_speech}
@@ -147,7 +147,7 @@ export function WordsTable({
                           {word.level}
                         </Badge>
                       </TableCell>
-                      <TableCell className="px-5 py-3.5 text-sm text-foreground/85 max-w-xs truncate">
+                      <TableCell className="px-5 py-3.5 text-sm text-foreground/85 max-w-xs truncate select-text">
                         {word.meaning}
                       </TableCell>
                       {isTrash ? (
@@ -275,7 +275,7 @@ export function WordsTable({
                         aria-label={`Select ${word.word}`}
                       />
                       <div className="flex items-baseline gap-1.5 flex-wrap min-w-0">
-                        <span className="font-serif font-medium text-lg text-foreground break-words leading-snug">
+                        <span className="font-serif font-medium text-lg text-foreground break-words leading-snug select-text">
                           {word.word}
                         </span>
                         {word.part_of_speech && (
@@ -301,7 +301,7 @@ export function WordsTable({
                     </div>
                   </div>
 
-                  <p className="text-sm text-foreground/85 leading-relaxed pl-7 break-words">
+                  <p className="text-sm text-foreground/85 leading-relaxed pl-7 break-words select-text">
                     {word.meaning}
                   </p>
 
