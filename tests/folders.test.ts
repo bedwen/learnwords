@@ -415,4 +415,213 @@ describe('FolderService', () => {
       expect(queue[0].id).toBe(dueWord.id);
     });
   });
+
+  describe('getWordFolderIdsMap', () => {
+    it('should filter by a subset of wordIds and omit words without active folders', () => {
+      const folder1 = FolderService.createFolder('Folder 1', '#3b82f6');
+      const folder2 = FolderService.createFolder('Folder 2', '#10b981');
+
+      const word1 = WordService.createWord({ word: 'alpha', meaning: 'first', level: 'A1', folderIds: [folder1.id] });
+      const word2 = WordService.createWord({ word: 'beta', meaning: 'second', level: 'A2', folderIds: [folder1.id, folder2.id] });
+      const word3 = WordService.createWord({ word: 'gamma', meaning: 'third', level: 'B1', folderIds: [folder2.id] });
+      const ungroupedWord = WordService.createWord({ word: 'delta', meaning: 'fourth', level: 'B2' });
+
+      const result = FolderService.getWordFolderIdsMap([word1.id, word2.id, ungroupedWord.id, 'non-existent-word']);
+
+      expect(result.size).toBe(2);
+      expect(result.get(word1.id)).toEqual([folder1.id]);
+      expect(result.get(word2.id)).toEqual(expect.arrayContaining([folder1.id, folder2.id]));
+      expect(result.get(word2.id)).toHaveLength(2);
+      expect(result.has(word3.id)).toBe(false);
+      expect(result.has(ungroupedWord.id)).toBe(false);
+      expect(result.has('non-existent-word')).toBe(false);
+    });
+
+    it('should exclude soft-deleted folders even when word_folders links still exist', () => {
+      const activeFolder = FolderService.createFolder('Active', '#3b82f6');
+      const deletedFolder = FolderService.createFolder('Deleted', '#ef4444');
+
+      const wordBoth = WordService.createWord({
+        word: 'mixed',
+        meaning: 'in active and deleted folders',
+        level: 'B1',
+        folderIds: [activeFolder.id, deletedFolder.id],
+      });
+      const wordDeletedOnly = WordService.createWord({
+        word: 'orphaned',
+        meaning: 'only in deleted folder',
+        level: 'B1',
+        folderIds: [deletedFolder.id],
+      });
+
+      // Soft-delete folder directly without deleting word_folders rows (e.g. synced/legacy state)
+      globalThis.__TEST_DB__.prepare(
+        `UPDATE folders SET deleted_at = ? WHERE id = ?`
+      ).run(new Date().toISOString(), deletedFolder.id);
+
+      const filtered = FolderService.getWordFolderIdsMap([wordBoth.id, wordDeletedOnly.id]);
+      expect(filtered.size).toBe(1);
+      expect(filtered.get(wordBoth.id)).toEqual([activeFolder.id]);
+      expect(filtered.has(wordDeletedOnly.id)).toBe(false);
+
+      const unfiltered = FolderService.getWordFolderIdsMap();
+      expect(unfiltered.size).toBe(1);
+      expect(unfiltered.get(wordBoth.id)).toEqual([activeFolder.id]);
+      expect(unfiltered.has(wordDeletedOnly.id)).toBe(false);
+    });
+
+    it('should return an empty Map immediately when wordIds is empty', () => {
+      const folder = FolderService.createFolder('Grammar', '#3b82f6');
+      WordService.createWord({ word: 'clause', meaning: 'grammatical unit', level: 'B2', folderIds: [folder.id] });
+
+      const prepareSpy = vi.spyOn(globalThis.__TEST_DB__, 'prepare');
+      const result = FolderService.getWordFolderIdsMap([]);
+
+      expect(result).toBeInstanceOf(Map);
+      expect(result.size).toBe(0);
+      expect(prepareSpy).not.toHaveBeenCalled();
+      prepareSpy.mockRestore();
+    });
+
+    it('should return all active word-folder links when wordIds is omitted', () => {
+      const folder1 = FolderService.createFolder('Folder 1', '#3b82f6');
+      const folder2 = FolderService.createFolder('Folder 2', '#10b981');
+
+      const word1 = WordService.createWord({ word: 'one', meaning: '1', level: 'A1', folderIds: [folder1.id] });
+      const word2 = WordService.createWord({ word: 'two', meaning: '2', level: 'A1', folderIds: [folder1.id, folder2.id] });
+      const ungrouped = WordService.createWord({ word: 'three', meaning: '3', level: 'A1' });
+
+      const result = FolderService.getWordFolderIdsMap();
+
+      expect(result.size).toBe(2);
+      expect(result.get(word1.id)).toEqual([folder1.id]);
+      expect(result.get(word2.id)).toEqual(expect.arrayContaining([folder1.id, folder2.id]));
+      expect(result.get(word2.id)).toHaveLength(2);
+      expect(result.has(ungrouped.id)).toBe(false);
+    });
+
+    it('should deduplicate wordIds so duplicate inputs do not create duplicate folder entries', () => {
+      const folder1 = FolderService.createFolder('Folder 1', '#3b82f6');
+      const folder2 = FolderService.createFolder('Folder 2', '#10b981');
+      const word = WordService.createWord({
+        word: 'unique',
+        meaning: 'one of a kind',
+        level: 'B1',
+        folderIds: [folder1.id, folder2.id],
+      });
+
+      // Repeat the same wordId across >900 entries so it would cross a chunk boundary if not deduplicated
+      const inputIds = [word.id, ...Array.from({ length: 950 }, (_, i) => `missing-${i}`), word.id, word.id];
+      const result = FolderService.getWordFolderIdsMap(inputIds);
+
+      expect(result.size).toBe(1);
+      const folderIds = result.get(word.id);
+      expect(folderIds).toHaveLength(2);
+      expect(folderIds).toEqual(expect.arrayContaining([folder1.id, folder2.id]));
+    });
+
+    it('should chunk queries and return all mappings for batches over 999 wordIds', () => {
+      const db = globalThis.__TEST_DB__;
+      const folder1 = FolderService.createFolder('Batch Folder 1', '#3b82f6');
+      const folder2 = FolderService.createFolder('Batch Folder 2', '#10b981');
+
+      const totalWords = 1250;
+      const wordIds: string[] = [];
+
+      const insertWord = db.prepare(
+        `INSERT INTO words (id, sync_id, word, meaning, level) VALUES (?, ?, ?, ?, 'B1')`
+      );
+      const insertLink = db.prepare(
+        `INSERT INTO word_folders (word_id, folder_id) VALUES (?, ?)`
+      );
+
+      db.transaction(() => {
+        for (let i = 0; i < totalWords; i++) {
+          const id = `batch-word-${i}`;
+          wordIds.push(id);
+          insertWord.run(id, `sync-${id}`, `word${i}`, `meaning${i}`);
+          insertLink.run(id, folder1.id);
+          if (i % 2 === 0) {
+            insertLink.run(id, folder2.id);
+          }
+        }
+      })();
+
+      const prepareSpy = vi.spyOn(db, 'prepare');
+      const result = FolderService.getWordFolderIdsMap(wordIds);
+
+      // 1250 unique IDs with chunk size 900 => 2 SQL queries, each with <= 900 placeholders
+      expect(prepareSpy).toHaveBeenCalledTimes(2);
+      for (const call of prepareSpy.mock.calls) {
+        const sql = call[0];
+        const placeholderCount = (sql.match(/\?/g) || []).length;
+        expect(placeholderCount).toBeLessThanOrEqual(900);
+        expect(placeholderCount).toBeGreaterThan(0);
+      }
+      prepareSpy.mockRestore();
+
+      expect(result.size).toBe(totalWords);
+      for (let i = 0; i < totalWords; i++) {
+        const id = `batch-word-${i}`;
+        const expected = i % 2 === 0 ? [folder1.id, folder2.id] : [folder1.id];
+        const actual = result.get(id);
+        expect(actual).toHaveLength(expected.length);
+        expect(actual).toEqual(expect.arrayContaining(expected));
+      }
+    });
+
+    it('should use the covering word_folders index in EXPLAIN QUERY PLAN and stay well below the 47.78 ms full-scan baseline', () => {
+      const db = globalThis.__TEST_DB__;
+      const folder1 = FolderService.createFolder('Scale Folder 1', '#3b82f6');
+      const folder2 = FolderService.createFolder('Scale Folder 2', '#10b981');
+
+      // Seed 15,000 words x 2 folders = 30,000 word_folders links
+      const wordCount = 15000;
+      const insertWord = db.prepare(
+        `INSERT INTO words (id, sync_id, word, meaning, level) VALUES (?, ?, ?, ?, 'B1')`
+      );
+      const insertLink = db.prepare(
+        `INSERT INTO word_folders (word_id, folder_id) VALUES (?, ?)`
+      );
+
+      db.transaction(() => {
+        for (let i = 0; i < wordCount; i++) {
+          const id = `scale-word-${i}`;
+          insertWord.run(id, `sync-scale-${i}`, `word${i}`, `meaning${i}`);
+          insertLink.run(id, folder1.id);
+          insertLink.run(id, folder2.id);
+        }
+      })();
+
+      const sampleWordIds = Array.from({ length: 50 }, (_, i) => `scale-word-${i * 300}`);
+      const placeholders = sampleWordIds.map(() => '?').join(', ');
+
+      const plan = db.prepare(`
+        EXPLAIN QUERY PLAN
+        SELECT wf.word_id, wf.folder_id
+        FROM word_folders wf
+        JOIN folders f ON wf.folder_id = f.id
+        WHERE f.deleted_at IS NULL AND wf.word_id IN (${placeholders})
+      `).all(...sampleWordIds) as { detail: string }[];
+
+      const planDetails = plan.map((p) => p.detail).join('\n');
+      expect(planDetails).toMatch(/SEARCH wf USING COVERING INDEX/i);
+      expect(planDetails).not.toMatch(/SCAN wf\b/i);
+
+      // Measure median latency across 15 runs for a 50-word lookup
+      const timingsMs: number[] = [];
+      for (let run = 0; run < 15; run++) {
+        const start = performance.now();
+        const result = FolderService.getWordFolderIdsMap(sampleWordIds);
+        const elapsed = performance.now() - start;
+        timingsMs.push(elapsed);
+        expect(result.size).toBe(50);
+      }
+
+      timingsMs.sort((a, b) => a - b);
+      const medianMs = timingsMs[Math.floor(timingsMs.length / 2)];
+      // Baseline full-table scan for 50 words across 30,000 links was 47.78 ms
+      expect(medianMs).toBeLessThan(15);
+    });
+  });
 });
