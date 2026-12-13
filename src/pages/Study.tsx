@@ -700,8 +700,8 @@ export function Study({ folderId }: StudyProps = {}) {
     </div>
   );
 
-  const isMobileFlashcardStage = queue.length > 0 && currentMode === 'words';
-  const undoOverlayBottomClass = isMobileFlashcardStage
+  const isMobilePinnedStage = queue.length > 0;
+  const undoOverlayBottomClass = isMobilePinnedStage
     ? 'bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:bottom-5'
     : 'bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] md:bottom-5';
 
@@ -819,11 +819,7 @@ export function Study({ folderId }: StudyProps = {}) {
 
   return (
     <div
-      className={`flex flex-col items-center w-full ${
-        currentMode === 'words'
-          ? 'h-[100dvh] overflow-y-auto md:h-auto md:min-h-[calc(100vh-140px)] md:overflow-visible'
-          : 'justify-start h-auto min-h-[100dvh] overflow-visible md:min-h-[calc(100vh-140px)]'
-      } md:justify-center`}
+      className="flex flex-col items-center w-full h-[100dvh] overflow-y-auto md:h-auto md:min-h-[calc(100vh-140px)] md:overflow-visible md:justify-center"
     >
       {/* Minimal Session Top Bar */}
       <div
@@ -965,7 +961,7 @@ export function Study({ folderId }: StudyProps = {}) {
       </div>
 
       {currentMode === 'sentences' ? (
-        <div className="w-full flex justify-center px-4 md:px-0 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] md:pb-6">
+        <div className="flex-1 min-h-0 md:flex-initial w-full max-w-[640px] flex flex-col px-4 md:px-0 md:pb-6">
           <SentencePracticeView
             queue={queue}
             folders={folders}

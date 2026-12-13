@@ -710,6 +710,68 @@ describe('Sentence Translation Practice', () => {
       expect(html).toContain('Easy');
       expect(html).not.toContain('Check Answer');
     });
+
+    it('configures the production textarea with recall-safe attributes and enterKeyHint="done"', () => {
+      const html = renderToStaticMarkup(
+        React.createElement(SentencePracticeView, {
+          queue: [mockWord1],
+          folders: [],
+          onReview: vi.fn(),
+          onSwitchToFlashcards: vi.fn(),
+          onRefreshQueue: vi.fn(),
+        })
+      );
+
+      const lowerHtml = html.toLowerCase();
+      expect(lowerHtml).toContain('<textarea');
+      expect(lowerHtml).toContain('spellcheck="false"');
+      expect(lowerHtml).toContain('autocorrect="off"');
+      expect(lowerHtml).toContain('autocomplete="off"');
+      expect(lowerHtml).toContain('autocapitalize="off"');
+      expect(lowerHtml).toContain('enterkeyhint="done"');
+    });
+
+    it('renders a 44px mobile compact direction pill, desktop segmented toggle, scrollable card body, and pinned bottom dock outside Card', () => {
+      const unrevealedHtml = renderToStaticMarkup(
+        React.createElement(SentencePracticeView, {
+          queue: [mockWord1, mockWord2],
+          folders: [],
+          onReview: vi.fn(),
+          onSwitchToFlashcards: vi.fn(),
+          onRefreshQueue: vi.fn(),
+        })
+      );
+
+      expect(unrevealedHtml).toContain('data-testid="sentence-direction-pill"');
+      expect(unrevealedHtml).toContain('md:hidden inline-flex items-center min-h-[44px] min-w-[44px]');
+      expect(unrevealedHtml).toContain('data-testid="sentence-direction-toggle"');
+      expect(unrevealedHtml).toContain('hidden md:inline-flex');
+      expect(unrevealedHtml).toContain('data-testid="sentence-card-scroll"');
+      expect(unrevealedHtml).toContain('flex-1 min-h-0 overflow-y-auto overscroll-contain');
+      expect(unrevealedHtml).toContain('data-testid="sentence-action-dock"');
+      expect(unrevealedHtml).toContain('pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]');
+      expect(unrevealedHtml.indexOf('data-testid="sentence-card-scroll"')).toBeLessThan(
+        unrevealedHtml.indexOf('data-testid="sentence-action-dock"')
+      );
+      expect(unrevealedHtml.indexOf('data-testid="sentence-action-dock"')).toBeLessThan(
+        unrevealedHtml.indexOf('Check Answer')
+      );
+
+      const revealedHtml = renderToStaticMarkup(
+        React.createElement(SentencePracticeView, {
+          queue: [mockWord1, mockWord2],
+          folders: [],
+          onReview: vi.fn(),
+          onSwitchToFlashcards: vi.fn(),
+          onRefreshQueue: vi.fn(),
+          defaultRevealed: true,
+        })
+      );
+
+      expect(revealedHtml.indexOf('data-testid="sentence-action-dock"')).toBeLessThan(
+        revealedHtml.indexOf('data-testid="srs-rating-bar"')
+      );
+    });
   });
 
   describe('Auto-focus Guard (Mobile & Touch Devices)', () => {
