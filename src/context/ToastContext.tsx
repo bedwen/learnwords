@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, ReactNode } from 'react';
-import { ToastContainer } from '../components/ui/Toast';
+import { useInRouterContext, useLocation } from 'react-router-dom';
+import { ToastContainer, type ToastContainerProps } from '../components/ui/Toast';
 
 export type ToastType = 'success' | 'error' | 'info';
 
@@ -20,7 +21,14 @@ export const TOAST_DURATION_MS = 3500;
 
 const ToastContext = createContext<ToastApi | null>(null);
 
+function RouteAwareToastContainer({ toasts, onDismiss }: ToastContainerProps) {
+  const location = useLocation();
+  const isStudyRoute = location.pathname.startsWith('/study');
+  return <ToastContainer toasts={toasts} onDismiss={onDismiss} isStudyRoute={isStudyRoute} />;
+}
+
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const inRouter = useInRouterContext();
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const nextId = useRef(1);
   const timers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
@@ -59,7 +67,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={api}>
       {children}
-      <ToastContainer toasts={toasts} onDismiss={dismiss} />
+      {inRouter ? (
+        <RouteAwareToastContainer toasts={toasts} onDismiss={dismiss} />
+      ) : (
+        <ToastContainer toasts={toasts} onDismiss={dismiss} />
+      )}
     </ToastContext.Provider>
   );
 }

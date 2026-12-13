@@ -3,6 +3,7 @@ import { useSearchParams, useNavigate } from 'react-router-dom';
 import {
   Folder as FolderIcon,
   ArrowLeft,
+  ArrowLeftRight,
   BookOpen,
   ChevronDown,
   Languages,
@@ -52,7 +53,7 @@ import { SessionSummary } from '../components/study/SessionSummary';
 import { StudyEmptyState } from '../components/study/StudyEmptyState';
 import { SrsRatingBar } from '../components/study/SrsRatingBar';
 import { StudyUndoBar } from '../components/study/StudyUndoBar';
-import { StudyLeaveSheet } from '../components/study/StudyLeaveSheet';
+import { StudyLeaveSheet, type StudyLeaveAction } from '../components/study/StudyLeaveSheet';
 
 interface StudyProps {
   folderId?: string;
@@ -108,8 +109,8 @@ export function Study({ folderId }: StudyProps = {}) {
 
   // In-session word editing modal & leave confirmation sheet
   const [editingWord, setEditingWord] = useState<WordWithState | null>(null);
-  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
-  const leaveTriggerRef = useRef<'back' | 'exit-button'>('exit-button');
+  const [pendingLeaveAction, setPendingLeaveAction] = useState<StudyLeaveAction | null>(null);
+  const leaveConfirmOpen = pendingLeaveAction !== null;
 
   // Folder filtering
   const [activeFolderId, setActiveFolderId] = useState<string | undefined>(
@@ -173,10 +174,10 @@ export function Study({ folderId }: StudyProps = {}) {
   }, [toast]);
 
   const leaveStudySession = useCallback(
-    (trigger: 'back' | 'exit-button') => {
+    async (trigger: 'back' | 'exit-button') => {
       stopSpeech();
-      void flushPendingReview();
-      setLeaveConfirmOpen(false);
+      await flushPendingReview();
+      setPendingLeaveAction(null);
       if (trigger === 'back' && typeof window !== 'undefined' && window.history.length > 1) {
         navigate(-1);
       } else {
@@ -189,19 +190,18 @@ export function Study({ folderId }: StudyProps = {}) {
   const handleRequestExit = useCallback(
     (trigger: 'back' | 'exit-button') => {
       if (hasActiveProgress) {
-        leaveTriggerRef.current = trigger;
-        setLeaveConfirmOpen(true);
+        setFolderSwitcherOpen(false);
+        setPendingLeaveAction({ type: 'exit', trigger });
         return;
       }
-      leaveStudySession(trigger);
+      void leaveStudySession(trigger);
     },
     [hasActiveProgress, leaveStudySession]
   );
 
   // LIFO back-button stack: active session guard sits below folder switcher & modals
   useBackButtonHandler(hasActiveProgress && !leaveConfirmOpen, () => {
-    leaveTriggerRef.current = 'back';
-    setLeaveConfirmOpen(true);
+    setPendingLeaveAction({ type: 'exit', trigger: 'back' });
   });
   useBackButtonHandler(folderSwitcherOpen, () => setFolderSwitcherOpen(false));
 
@@ -224,26 +224,39 @@ export function Study({ folderId }: StudyProps = {}) {
   // Study mode: 'words' (default) or 'sentences'
   const currentMode: StudyMode = searchParams.get('mode') === 'sentences' ? 'sentences' : 'words';
 
-  const toggleMode = () => {
-    stopSpeech();
-    void flushPendingReview();
-    setRestoredSentenceAttempt(null);
-    setSessionKind('scheduled');
-    setSessionReviews([]);
-    setReDrillCounts({});
-    setMissedWords([]);
-    const nextMode = currentMode === 'words' ? 'sentences' : 'words';
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      if (nextMode === 'sentences') {
-        next.set('mode', 'sentences');
-      } else {
-        next.delete('mode');
-      }
-      return next;
-    });
-    setIsRevealed(false);
-  };
+  const performModeSwitch = useCallback(
+    async (nextMode: StudyMode) => {
+      stopSpeech();
+      await flushPendingReview();
+      setPendingLeaveAction(null);
+      setRestoredSentenceAttempt(null);
+      setSessionKind('scheduled');
+      setSessionReviews([]);
+      setReDrillCounts({});
+      setMissedWords([]);
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        if (nextMode === 'sentences') {
+          next.set('mode', 'sentences');
+        } else {
+          next.delete('mode');
+        }
+        return next;
+      });
+      setIsRevealed(false);
+    },
+    [flushPendingReview, setSearchParams]
+  );
+
+  const toggleMode = useCallback(() => {
+    const nextMode: StudyMode = currentMode === 'words' ? 'sentences' : 'words';
+    if (hasActiveProgress) {
+      setFolderSwitcherOpen(false);
+      setPendingLeaveAction({ type: 'switch-mode', targetMode: nextMode });
+      return;
+    }
+    void performModeSwitch(nextMode);
+  }, [currentMode, hasActiveProgress, performModeSwitch]);
 
   const fetchQueue = useCallback(
     async (practiceAll = false) => {
@@ -553,33 +566,71 @@ export function Study({ folderId }: StudyProps = {}) {
       .join(', ');
   };
 
-  const getActiveFolderName = (): string => {
-    if (!activeFolderId) return 'All Words';
-    if (activeFolderId === 'ungrouped') return 'Ungrouped';
-    return folders.find((f) => f.id === activeFolderId)?.name || 'Folder';
-  };
+  const getFolderNameById = useCallback(
+    (fId: string | undefined): string => {
+      if (!fId) return 'All Words';
+      if (fId === 'ungrouped') return 'Ungrouped';
+      return folders.find((f) => f.id === fId)?.name || 'Folder';
+    },
+    [folders]
+  );
+
+  const getActiveFolderName = (): string => getFolderNameById(activeFolderId);
+
+  const performFolderSwitch = useCallback(
+    async (fId: string | undefined) => {
+      stopSpeech();
+      await flushPendingReview();
+      setPendingLeaveAction(null);
+      setRestoredSentenceAttempt(null);
+      setActiveFolderId(fId);
+      setSessionKind('scheduled');
+      setSessionReviews([]);
+      setReDrillCounts({});
+      setMissedWords([]);
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        if (fId) {
+          next.set('folderId', fId);
+        } else {
+          next.delete('folderId');
+        }
+        return next;
+      });
+      setFolderSwitcherOpen(false);
+      setIsRevealed(false);
+    },
+    [flushPendingReview, setSearchParams]
+  );
 
   const handleFolderSwitch = (fId: string | undefined) => {
-    stopSpeech();
-    void flushPendingReview();
-    setRestoredSentenceAttempt(null);
-    setActiveFolderId(fId);
-    setSessionKind('scheduled');
-    setSessionReviews([]);
-    setReDrillCounts({});
-    setMissedWords([]);
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      if (fId) {
-        next.set('folderId', fId);
-      } else {
-        next.delete('folderId');
-      }
-      return next;
-    });
-    setFolderSwitcherOpen(false);
-    setIsRevealed(false);
+    if (fId === activeFolderId) {
+      setFolderSwitcherOpen(false);
+      return;
+    }
+    if (hasActiveProgress) {
+      setFolderSwitcherOpen(false);
+      setPendingLeaveAction({
+        type: 'switch-folder',
+        folderId: fId,
+        folderName: getFolderNameById(fId),
+      });
+      return;
+    }
+    void performFolderSwitch(fId);
   };
+
+  const handleConfirmLeaveAction = useCallback(async () => {
+    const action = pendingLeaveAction;
+    if (!action) return;
+    if (action.type === 'exit') {
+      await leaveStudySession(action.trigger);
+    } else if (action.type === 'switch-mode') {
+      await performModeSwitch(action.targetMode);
+    } else if (action.type === 'switch-folder') {
+      await performFolderSwitch(action.folderId);
+    }
+  }, [pendingLeaveAction, leaveStudySession, performModeSwitch, performFolderSwitch]);
 
   const getStatusLabel = (mastery: number) => {
     const statuses = ['New', 'Learning', 'Familiar', 'Strong', 'Mastered'];
@@ -695,13 +746,13 @@ export function Study({ folderId }: StudyProps = {}) {
     <div
       className={`flex flex-col items-center w-full ${
         currentMode === 'words'
-          ? 'h-[100dvh] md:h-auto md:min-h-[calc(100vh-140px)] overflow-hidden md:overflow-visible'
+          ? 'h-[100dvh] overflow-y-auto md:h-auto md:min-h-[calc(100vh-140px)] md:overflow-visible'
           : 'justify-start h-auto min-h-[100dvh] overflow-visible md:min-h-[calc(100vh-140px)]'
       } md:justify-center`}
     >
       {/* Minimal Session Top Bar */}
       <div
-        className={`w-full ${stageMaxWidth} px-4 md:px-0 pt-[calc(0.5rem+env(safe-area-inset-top,0px))] md:pt-0 pb-2.5 md:pb-3 shrink-0`}
+        className={`w-full ${stageMaxWidth} px-4 md:px-0 pt-[calc(0.5rem+env(safe-area-inset-top,0px))] md:pt-0 pb-2 md:pb-3 shrink-0`}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
@@ -866,14 +917,44 @@ export function Study({ folderId }: StudyProps = {}) {
         </div>
       ) : (
         /* Editorial Flashcard Stage + Bottom Thumb-Zone Action Dock */
-        <div className="flex-1 md:flex-initial w-full max-w-[560px] flex flex-col justify-between px-4 md:px-0 min-h-0">
+        <div className="flex-1 md:flex-initial w-full max-w-[560px] flex flex-col justify-between px-4 md:px-0">
           {/* Direction Selector */}
-          <div className="flex items-center justify-start w-full shrink-0 pt-1 pb-2 md:pt-0 md:pb-3">
+          <div className="flex items-center justify-start w-full shrink-0 pt-0.5 pb-1 md:pt-0 md:pb-3">
+            {/* Mobile compact single-button direction pill (44px touch target) */}
+            <button
+              type="button"
+              data-testid="flashcard-direction-pill"
+              onClick={() =>
+                handleFlashcardDirectionChange(
+                  flashcardDirection === 'word_to_meaning'
+                    ? 'meaning_to_word'
+                    : 'word_to_meaning'
+                )
+              }
+              aria-label={`Study direction: ${
+                flashcardDirection === 'word_to_meaning'
+                  ? 'Word to Meaning'
+                  : 'Meaning to Word'
+              }. Tap to switch`}
+              title="Switch study direction"
+              className="md:hidden inline-flex items-center min-h-[44px] min-w-[44px] py-1.5 cursor-pointer touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-full"
+            >
+              <span className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-secondary/75 hover:bg-secondary border border-border text-xs font-medium text-foreground/85 transition-colors">
+                <ArrowLeftRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                <span>
+                  {flashcardDirection === 'word_to_meaning'
+                    ? 'Word → Meaning'
+                    : 'Meaning → Word'}
+                </span>
+              </span>
+            </button>
+
+            {/* Desktop segmented direction control */}
             <div
               role="tablist"
               aria-label="Study direction"
               data-testid="flashcard-direction-toggle"
-              className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto p-1 bg-secondary/70 rounded-xl border border-border text-xs font-medium"
+              className="hidden md:inline-flex w-auto p-1 bg-secondary/70 rounded-xl border border-border text-xs font-medium"
             >
               <button
                 type="button"
@@ -881,7 +962,7 @@ export function Study({ folderId }: StudyProps = {}) {
                 aria-selected={flashcardDirection === 'word_to_meaning'}
                 data-testid="btn-direction-word-to-meaning"
                 onClick={() => handleFlashcardDirectionChange('word_to_meaning')}
-                className={`min-h-[44px] md:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg transition-colors cursor-pointer touch-manipulation ${
+                className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer touch-manipulation ${
                   flashcardDirection === 'word_to_meaning'
                     ? 'bg-card text-foreground font-semibold border border-border/80'
                     : 'text-muted-foreground hover:text-foreground border border-transparent'
@@ -895,7 +976,7 @@ export function Study({ folderId }: StudyProps = {}) {
                 aria-selected={flashcardDirection === 'meaning_to_word'}
                 data-testid="btn-direction-meaning-to-word"
                 onClick={() => handleFlashcardDirectionChange('meaning_to_word')}
-                className={`min-h-[44px] md:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg transition-colors cursor-pointer touch-manipulation ${
+                className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer touch-manipulation ${
                   flashcardDirection === 'meaning_to_word'
                     ? 'bg-card text-foreground font-semibold border border-border/80'
                     : 'text-muted-foreground hover:text-foreground border border-transparent'
@@ -907,8 +988,8 @@ export function Study({ folderId }: StudyProps = {}) {
           </div>
 
           {/* Card Stage */}
-          <div className="flex-1 md:flex-initial flex flex-col justify-center min-h-0 py-2 md:py-1">
-            <div className="relative w-full flex-1 md:flex-initial h-full max-h-[460px] md:max-h-none min-h-[280px] md:min-h-[380px] [perspective:1200px]">
+          <div className="flex-1 md:flex-initial flex flex-col justify-center min-h-[188px] md:min-h-0 pt-1 pb-2.5 md:py-1">
+            <div className="relative w-full flex-1 md:flex-initial h-full max-h-[460px] md:max-h-none min-h-[176px] md:min-h-[380px] [perspective:1200px]">
               {/* Subtle Tactile Card Stack Depth */}
               {queue.length > 2 && (
                 <div
@@ -931,7 +1012,7 @@ export function Study({ folderId }: StudyProps = {}) {
                 {/* FRONT FACE — Serene, distraction-free recall cue */}
                 <div
                   data-testid="flashcard-front"
-                  className="absolute inset-0 [-webkit-backface-visibility:hidden] [backface-visibility:hidden] [transform:rotateY(0deg)] bg-card rounded-2xl border border-border px-6 py-6 sm:px-10 sm:py-8 flex flex-col items-center justify-between text-center cursor-pointer select-none"
+                  className="absolute inset-0 [-webkit-backface-visibility:hidden] [backface-visibility:hidden] [transform:rotateY(0deg)] bg-card rounded-2xl border border-border px-5 py-4 sm:px-10 sm:py-8 flex flex-col items-center justify-between text-center cursor-pointer select-none"
                   style={{ pointerEvents: isRevealed ? 'none' : 'auto' }}
                   onClick={() => setIsRevealed(true)}
                 >
@@ -954,7 +1035,7 @@ export function Study({ folderId }: StudyProps = {}) {
                   </div>
 
                   {/* Primary Recall Cue in Literary Serif */}
-                  <div className="flex-1 flex flex-col justify-center items-center w-full py-6 min-h-0 overflow-y-auto">
+                  <div className="flex-1 flex flex-col justify-center items-center w-full py-3 sm:py-6 min-h-0 overflow-y-auto">
                     {flashcardDirection === 'meaning_to_word' ? (
                       <>
                         <h1
@@ -1008,11 +1089,11 @@ export function Study({ folderId }: StudyProps = {}) {
                 {/* BACK FACE — Clean Editorial Meaning & Context */}
                 <div
                   data-testid="flashcard-back"
-                  className="absolute inset-0 [-webkit-backface-visibility:hidden] [backface-visibility:hidden] [transform:rotateY(180deg)] bg-card rounded-2xl border border-border px-5 py-5 sm:px-10 sm:py-8 flex flex-col items-center text-center overflow-hidden"
+                  className="absolute inset-0 [-webkit-backface-visibility:hidden] [backface-visibility:hidden] [transform:rotateY(180deg)] bg-card rounded-2xl border border-border px-5 py-4 sm:px-10 sm:py-8 flex flex-col items-center text-center overflow-hidden"
                   style={{ pointerEvents: isRevealed ? 'auto' : 'none' }}
                 >
                   {/* Word Header */}
-                  <div className="w-full flex items-center justify-between border-b border-border pb-3 mb-4 shrink-0 gap-2">
+                  <div className="w-full flex items-center justify-between border-b border-border pb-2.5 mb-2.5 sm:pb-3 sm:mb-4 shrink-0 gap-2">
                     <div className="flex items-baseline gap-2 min-w-0">
                       {flashcardDirection === 'meaning_to_word' ? (
                         <span className="text-sm font-medium text-muted-foreground truncate select-text">
@@ -1150,7 +1231,7 @@ export function Study({ folderId }: StudyProps = {}) {
           </div>
 
           {/* Bottom Thumb-Zone Action Dock */}
-          <div className="w-full shrink-0 pt-2 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] md:pt-4 md:pb-2 flex flex-col gap-2.5">
+          <div className="w-full shrink-0 pt-1.5 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] md:pt-4 md:pb-2 flex flex-col gap-2 md:gap-2.5">
             {pendingReview && (
               <StudyUndoBar
                 word={pendingReview.wordText}
@@ -1210,8 +1291,11 @@ export function Study({ folderId }: StudyProps = {}) {
         reviewedCount={sessionReviews.length}
         activeReDrillCount={activeReDrillCount}
         mode={currentMode}
-        onKeepStudying={() => setLeaveConfirmOpen(false)}
-        onEndSession={() => leaveStudySession(leaveTriggerRef.current)}
+        action={pendingLeaveAction ?? undefined}
+        onKeepStudying={() => setPendingLeaveAction(null)}
+        onEndSession={() => {
+          void handleConfirmLeaveAction();
+        }}
       />
     </div>
   );

@@ -6,15 +6,21 @@ const indicatorClass: Record<ToastType, string> = {
   info: 'bg-recall-easy',
 };
 
-interface ToastContainerProps {
+export interface ToastContainerProps {
   toasts: ToastItem[];
   onDismiss: (id: number) => void;
+  isStudyRoute?: boolean;
 }
 
-export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
+export function ToastContainer({ toasts, onDismiss, isStudyRoute = false }: ToastContainerProps) {
+  const positionClass = isStudyRoute
+    ? 'top-[calc(4.75rem+env(safe-area-inset-top,0px))] bottom-auto md:top-auto md:bottom-6'
+    : 'bottom-[calc(var(--mobile-nav-height)+0.75rem+env(safe-area-inset-bottom,0px))] md:bottom-6';
+
   return (
     <div
-      className="fixed bottom-[calc(var(--mobile-nav-height)+0.75rem+env(safe-area-inset-bottom,0px))] md:bottom-6 left-4 right-4 md:left-auto md:right-6 z-50 flex flex-col gap-2 md:max-w-sm pointer-events-none"
+      data-placement={isStudyRoute ? 'study' : 'default'}
+      className={`fixed ${positionClass} left-4 right-4 md:left-auto md:right-6 z-50 flex flex-col gap-2 md:max-w-sm pointer-events-none`}
       aria-live="polite"
       aria-atomic="false"
     >

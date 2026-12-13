@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
 import { ToastContainer } from '../src/components/ui/Toast';
 import { ToastProvider, useToast, TOAST_DURATION_MS } from '../src/context/ToastContext';
 import { ErrorBoundary, ErrorFallback } from '../src/components/ui/ErrorBoundary';
@@ -33,6 +34,20 @@ describe('ToastContainer', () => {
     expect(html).toContain('role="alert"');
     expect(html.match(/aria-label="Dismiss notification"/g)).toHaveLength(3);
   });
+
+  it('anchors toasts below the mobile study top bar when isStudyRoute is true while keeping desktop bottom-right placement', () => {
+    const html = renderToStaticMarkup(
+      <ToastContainer
+        toasts={[{ id: 1, type: 'success', message: 'Word updated' }]}
+        onDismiss={() => {}}
+        isStudyRoute
+      />,
+    );
+    expect(html).toContain('data-placement="study"');
+    expect(html).toContain('top-[calc(4.75rem+env(safe-area-inset-top,0px))]');
+    expect(html).toContain('md:bottom-6');
+    expect(html).not.toContain('--mobile-nav-height');
+  });
 });
 
 describe('ToastProvider / useToast', () => {
@@ -63,6 +78,26 @@ describe('ToastProvider / useToast', () => {
       return null;
     }
     expect(() => renderToStaticMarkup(<Probe />)).toThrow('useToast must be used within a ToastProvider');
+  });
+
+  it('automatically uses study toast placement when rendered inside a Router on /study', () => {
+    const studyHtml = renderToStaticMarkup(
+      <MemoryRouter initialEntries={['/study']}>
+        <ToastProvider>
+          <div />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    expect(studyHtml).toContain('data-placement="study"');
+
+    const homeHtml = renderToStaticMarkup(
+      <MemoryRouter initialEntries={['/']}>
+        <ToastProvider>
+          <div />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    expect(homeHtml).toContain('data-placement="default"');
   });
 });
 
