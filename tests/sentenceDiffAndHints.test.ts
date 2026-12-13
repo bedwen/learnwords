@@ -10,6 +10,7 @@ import {
   maskTargetWord,
   buildSentenceHints,
   getNextHintButtonLabel,
+  formatHintUsageSummary,
 } from '../src/learning/sentenceHints';
 import {
   SentencePracticeView,
@@ -190,6 +191,26 @@ describe('sentenceHints: adaptive hint ladder', () => {
       expect(getNextHintButtonLabel(steps, 1)).toBe('Show target word');
       expect(getNextHintButtonLabel(steps, 2)).toBeNull();
     }
+  });
+
+  it('formats concise hint usage summaries for revealed cards', () => {
+    const fullSteps = buildSentenceHints({ word: 'lucid', part_of_speech: 'adjective' });
+    expect(formatHintUsageSummary(fullSteps, 0)).toBeNull();
+    expect(formatHintUsageSummary(fullSteps, -1)).toBeNull();
+    expect(formatHintUsageSummary(fullSteps, 1)).toBe('Used 1 hint: part of speech');
+    expect(formatHintUsageSummary(fullSteps, 2)).toBe('Used 2 hints: part of speech, letter cue');
+    expect(formatHintUsageSummary(fullSteps, 3)).toBe(
+      'Used 3 hints: part of speech, letter cue, target word'
+    );
+    // Clamps safely if hintLevel exceeds available steps (e.g. after editing out part_of_speech)
+    expect(formatHintUsageSummary(fullSteps, 5)).toBe(
+      'Used 3 hints: part of speech, letter cue, target word'
+    );
+
+    const noPosSteps = buildSentenceHints({ word: 'lucid', part_of_speech: null });
+    expect(formatHintUsageSummary(noPosSteps, 1)).toBe('Used 1 hint: letter cue');
+    expect(formatHintUsageSummary(noPosSteps, 2)).toBe('Used 2 hints: letter cue, target word');
+    expect(formatHintUsageSummary([], 2)).toBeNull();
   });
 });
 
@@ -395,6 +416,64 @@ describe('resolveSentenceKeyAction: keyboard modifier guards & hint shortcuts', 
         { ...disabledUnrevealedCtx, isRevealed: true }
       )
     ).toBeNull();
+    expect(
+      resolveSentenceKeyAction(
+        { key: 'e', code: 'KeyE', ctrlKey: false, metaKey: false, altKey: false },
+        disabledUnrevealedCtx
+      )
+    ).toBeNull();
+  });
+
+  it('triggers edit on plain E outside text inputs in both unrevealed and revealed states', () => {
+    const unrevealedCtx = {
+      isTextInput: false,
+      isPracticeTextarea: false,
+      isRevealed: false,
+      submitting: false,
+      hasWord: true,
+      direction: 'sentence_to_translation' as const,
+      canShowMoreHints: false,
+    };
+
+    expect(
+      resolveSentenceKeyAction(
+        { key: 'e', code: 'KeyE', ctrlKey: false, metaKey: false, altKey: false },
+        unrevealedCtx
+      )
+    ).toEqual({ type: 'edit', preventDefault: true });
+
+    expect(
+      resolveSentenceKeyAction(
+        { key: 'E', code: 'KeyE', ctrlKey: false, metaKey: false, altKey: false },
+        revealedCtx
+      )
+    ).toEqual({ type: 'edit', preventDefault: true });
+
+    // Never triggers inside text inputs or with modifiers
+    expect(
+      resolveSentenceKeyAction(
+        { key: 'e', code: 'KeyE', ctrlKey: false, metaKey: false, altKey: false },
+        { ...unrevealedCtx, isTextInput: true, isPracticeTextarea: true }
+      )
+    ).toBeNull();
+    expect(
+      resolveSentenceKeyAction(
+        { key: 'e', code: 'KeyE', ctrlKey: true, metaKey: false, altKey: false },
+        unrevealedCtx
+      )
+    ).toBeNull();
+    expect(
+      resolveSentenceKeyAction(
+        { key: 'e', code: 'KeyE', ctrlKey: false, metaKey: true, altKey: false },
+        unrevealedCtx
+      )
+    ).toBeNull();
+    expect(
+      resolveSentenceKeyAction(
+        { key: 'e', code: 'KeyE', ctrlKey: false, metaKey: false, altKey: true },
+        unrevealedCtx
+      )
+    ).toBeNull();
   });
 });
 
@@ -518,5 +597,139 @@ describe('SentencePracticeView rendering for touch targets, shortcuts, and targe
     expect(reDrillHtml).toContain('No schedule change');
     expect(reDrillHtml).not.toContain('srs-rate-hard');
     expect(reDrillHtml).not.toContain('srs-rate-easy');
+  });
+
+  it('disables word diffing and shows Compare meaning cue in sentence_to_translation mode for paraphrases and CJK/Thai', () => {
+    const paraphraseHtml = renderToStaticMarkup(
+      React.createElement(SentencePracticeView, {
+        queue: [
+          makeWord({
+            example_translation: 'La fama en la era digital suele ser efimera.',
+          }),
+        ],
+        folders: [],
+        onReview: vi.fn(),
+        onSwitchToFlashcards: vi.fn(),
+        onRefreshQueue: vi.fn(),
+        onEditWord: vi.fn(),
+        defaultRevealed: true,
+        restoredAttempt: {
+          input: 'La fama en la era digital es frecuentemente pasajera.',
+          hintLevel: 0,
+        },
+      })
+    );
+
+    expect(paraphraseHtml).toContain('data-testid="compare-meaning-cue"');
+    expect(paraphraseHtml).toContain('Compare meaning');
+    expect(paraphraseHtml).toContain('La fama en la era digital suele ser efimera.');
+    expect(paraphraseHtml).toContain('La fama en la era digital es frecuentemente pasajera.');
+    expect(paraphraseHtml).not.toContain('data-diff="extra"');
+    expect(paraphraseHtml).not.toContain('data-diff="missing"');
+    expect(paraphraseHtml).not.toContain('line-through');
+    expect(paraphraseHtml).not.toContain('data-testid="hint-calibration-cue"');
+
+    // CJK and Thai non-space-delimited scripts render cleanly without strikethrough spans
+    const cjkHtml = renderToStaticMarkup(
+      React.createElement(SentencePracticeView, {
+        queue: [
+          makeWord({
+            example_translation: 'デジタル時代の名声はしばしば儚い。',
+          }),
+        ],
+        folders: [],
+        onReview: vi.fn(),
+        onSwitchToFlashcards: vi.fn(),
+        onRefreshQueue: vi.fn(),
+        defaultRevealed: true,
+        restoredAttempt: {
+          input: 'デジタル時代の名声はたいてい一時的だ。',
+          hintLevel: 0,
+        },
+      })
+    );
+
+    expect(cjkHtml).toContain('デジタル時代の名声はしばしば儚い。');
+    expect(cjkHtml).toContain('デジタル時代の名声はたいてい一時的だ。');
+    expect(cjkHtml).not.toContain('data-diff="extra"');
+    expect(cjkHtml).not.toContain('data-diff="missing"');
+  });
+
+  it('uses calm neutral dotted styling for extra tokens and shows hint calibration caption in translation_to_sentence mode', () => {
+    const originalStorage = globalThis.localStorage;
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: {
+        getItem: (key: string) =>
+          key === 'learnwords_sentence_direction' ? 'translation_to_sentence' : null,
+        setItem: vi.fn(),
+        removeItem: vi.fn(),
+      },
+      configurable: true,
+    });
+
+    try {
+      const revealedWithHintsHtml = renderToStaticMarkup(
+        React.createElement(SentencePracticeView, {
+          queue: [makeWord()],
+          folders: [],
+          onReview: vi.fn(),
+          onSwitchToFlashcards: vi.fn(),
+          onRefreshQueue: vi.fn(),
+          onEditWord: vi.fn(),
+          defaultRevealed: true,
+          restoredAttempt: {
+            input: 'She wrote a clear account of the experiment.',
+            hintLevel: 2,
+          },
+        })
+      );
+
+      // Extra token uses calm neutral styling instead of terracotta strikethrough
+      expect(revealedWithHintsHtml).toContain('data-diff="extra"');
+      expect(revealedWithHintsHtml).toContain(
+        'data-diff="extra" class="bg-secondary text-foreground underline decoration-muted-foreground/50 decoration-dotted underline-offset-[3px] px-1 py-0.5 rounded"'
+      );
+      expect(revealedWithHintsHtml).not.toContain('text-recall-again line-through');
+      expect(revealedWithHintsHtml).not.toContain('line-through');
+      expect(revealedWithHintsHtml).not.toContain('data-testid="compare-meaning-cue"');
+
+      // Hint calibration caption appears above SrsRatingBar without disabling any rating button
+      expect(revealedWithHintsHtml).toContain('data-testid="hint-calibration-cue"');
+      expect(revealedWithHintsHtml).toContain('Used 2 hints: part of speech, letter cue');
+      expect(revealedWithHintsHtml.indexOf('data-testid="hint-calibration-cue"')).toBeLessThan(
+        revealedWithHintsHtml.indexOf('data-testid="srs-rate-again"')
+      );
+      expect(revealedWithHintsHtml).not.toContain('disabled=""');
+
+      // Header edit button is rendered with accessible labels and 44px mobile touch target
+      expect(revealedWithHintsHtml).toContain('data-testid="btn-edit-word"');
+      expect(revealedWithHintsHtml).toContain('aria-label="Edit word"');
+      expect(revealedWithHintsHtml).toContain('title="Edit word (E)"');
+      expect(revealedWithHintsHtml).toContain('h-11 w-11');
+
+      // Zero hints omits the calibration caption
+      const noHintsHtml = renderToStaticMarkup(
+        React.createElement(SentencePracticeView, {
+          queue: [makeWord()],
+          folders: [],
+          onReview: vi.fn(),
+          onSwitchToFlashcards: vi.fn(),
+          onRefreshQueue: vi.fn(),
+          defaultRevealed: true,
+          restoredAttempt: {
+            input: 'She wrote a lucid account of the experiment.',
+            hintLevel: 0,
+          },
+        })
+      );
+
+      expect(noHintsHtml).not.toContain('data-testid="hint-calibration-cue"');
+      expect(noHintsHtml).not.toContain('data-testid="btn-edit-word"');
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', {
+        value: originalStorage,
+        configurable: true,
+      });
+    }
   });
 });

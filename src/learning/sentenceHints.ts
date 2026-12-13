@@ -81,3 +81,31 @@ export function getNextHintButtonLabel(
   }
   return 'Show hint';
 }
+
+function getHintKindLabel(kind: SentenceHintKind): string {
+  switch (kind) {
+    case 'part_of_speech':
+      return 'part of speech';
+    case 'masked_word':
+      return 'letter cue';
+    case 'target_word':
+      return 'target word';
+  }
+}
+
+/**
+ * Formats a concise, calm summary of hints revealed before self-rating
+ * (e.g. "Used 2 hints: part of speech, letter cue"), or returns null when no
+ * hints were revealed.
+ */
+export function formatHintUsageSummary(
+  steps: SentenceHintStep[],
+  hintLevel: number
+): string | null {
+  if (hintLevel <= 0 || steps.length === 0) return null;
+  const used = steps.slice(0, hintLevel);
+  if (used.length === 0) return null;
+  const labels = used.map((step) => getHintKindLabel(step.kind));
+  const unit = used.length === 1 ? 'hint' : 'hints';
+  return `Used ${used.length} ${unit}: ${labels.join(', ')}`;
+}

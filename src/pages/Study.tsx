@@ -901,6 +901,7 @@ export function Study({ folderId }: StudyProps = {}) {
             onReview={handleRating}
             onSwitchToFlashcards={toggleMode}
             onRefreshQueue={() => fetchQueue(false)}
+            onEditWord={(word) => setEditingWord(word)}
             restoreRevealedKey={sentenceRestoreKey}
             restoredAttempt={restoredSentenceAttempt}
             undoBar={
