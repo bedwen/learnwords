@@ -14,7 +14,7 @@ import {
 import { StudyUndoBar } from '../src/components/study/StudyUndoBar';
 import { SrsRatingBar } from '../src/components/study/SrsRatingBar';
 import { SentencePracticeView } from '../src/components/study/SentencePracticeView';
-import { runNavigateAfterFlush } from '../src/pages/Study';
+import { getUndoOverlayBottomClass, runNavigateAfterFlush } from '../src/pages/Study';
 import { WordWithState } from '../src/types';
 
 function makeWord(id: string, word: string, intervalStep = 1): WordWithState {
@@ -199,13 +199,24 @@ describe('Deferred undo, word patching, and compact controls', () => {
     expect(undoBarMounts).toHaveLength(1);
     expect(studySource).toContain('data-testid="study-undo-overlay"');
     expect(studySource).toContain('fixed inset-x-0');
-    expect(studySource).toContain('z-40 pointer-events-none flex justify-center px-4');
+    expect(studySource).toContain(
+      'z-40 pointer-events-none flex justify-center px-4 transition-[bottom] duration-200 ease-out'
+    );
     expect(studySource).toContain(
       'bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:bottom-5'
     );
     expect(studySource).toContain(
       'bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] md:bottom-5'
     );
+    expect(studySource).toContain(
+      'bottom-[calc(9.5rem+env(safe-area-inset-bottom,0px))] sm:bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:bottom-5'
+    );
+    expect(studySource).toContain(
+      'bottom-[calc(11.5rem+env(safe-area-inset-bottom,0px))] sm:bottom-[calc(7rem+env(safe-area-inset-bottom,0px))] md:bottom-5'
+    );
+    expect(studySource).toContain('onRevealChange={setSentenceIsRevealed}');
+    expect(sentenceSource).toContain('onRevealChange?: (revealed: boolean) => void');
+    expect(sentenceSource).toContain('onRevealChange?.(isRevealed)');
 
     // SentencePracticeView no longer has an in-flow undoBar slot
     expect(sentenceSource).not.toContain('undoBar');
@@ -218,6 +229,71 @@ describe('Deferred undo, word patching, and compact controls', () => {
     const dockSection = studySource.slice(dockStart, modalStart);
     expect(dockSection).not.toContain('StudyUndoBar');
     expect(dockSection).not.toContain('undoOverlay');
+  });
+
+  it('computes reveal-aware mobile bottom offsets for StudyUndoBar overlay', () => {
+    // Empty queue / summary / loading
+    expect(
+      getUndoOverlayBottomClass({
+        queueLength: 0,
+        isActiveCardRevealed: false,
+        isCurrentReDrill: false,
+        sessionKind: 'scheduled',
+      })
+    ).toBe('bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] md:bottom-5');
+
+    // Unrevealed scheduled card keeps stationary single-button dock offset
+    expect(
+      getUndoOverlayBottomClass({
+        queueLength: 3,
+        isActiveCardRevealed: false,
+        isCurrentReDrill: false,
+        sessionKind: 'scheduled',
+      })
+    ).toBe('bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:bottom-5');
+
+    // Revealed scheduled card lifts above two-row mobile rating grid (<640px)
+    expect(
+      getUndoOverlayBottomClass({
+        queueLength: 3,
+        isActiveCardRevealed: true,
+        isCurrentReDrill: false,
+        sessionKind: 'scheduled',
+      })
+    ).toBe(
+      'bottom-[calc(9.5rem+env(safe-area-inset-bottom,0px))] sm:bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:bottom-5'
+    );
+
+    // Final scheduled card clears both two-row grid and final-card-redrill-hint
+    expect(
+      getUndoOverlayBottomClass({
+        queueLength: 1,
+        isActiveCardRevealed: true,
+        isCurrentReDrill: false,
+        sessionKind: 'scheduled',
+      })
+    ).toBe(
+      'bottom-[calc(11.5rem+env(safe-area-inset-bottom,0px))] sm:bottom-[calc(7rem+env(safe-area-inset-bottom,0px))] md:bottom-5'
+    );
+
+    // Practice mode and re-drill 2-button bars remain at standard single-row offset
+    expect(
+      getUndoOverlayBottomClass({
+        queueLength: 1,
+        isActiveCardRevealed: true,
+        isCurrentReDrill: false,
+        sessionKind: 'practice',
+      })
+    ).toBe('bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:bottom-5');
+
+    expect(
+      getUndoOverlayBottomClass({
+        queueLength: 2,
+        isActiveCardRevealed: true,
+        isCurrentReDrill: true,
+        sessionKind: 'scheduled',
+      })
+    ).toBe('bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:bottom-5');
   });
 
   it('awaits pending review flush before navigating away from MobileExitBar, SessionSummary, and StudyEmptyState', async () => {
