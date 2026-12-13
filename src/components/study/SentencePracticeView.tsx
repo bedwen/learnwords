@@ -156,6 +156,7 @@ interface SentencePracticeViewProps {
   onRefreshQueue: () => void;
   onEditWord?: (word: WordWithState) => void;
   onSpeechError?: (message: string) => void;
+  onRevealChange?: (revealed: boolean) => void;
   defaultRevealed?: boolean;
   restoreRevealedKey?: number;
   restoredAttempt?: SentenceAttemptSnapshot | null;
@@ -173,6 +174,7 @@ export function SentencePracticeView({
   onRefreshQueue,
   onEditWord,
   onSpeechError,
+  onRevealChange,
   defaultRevealed = false,
   restoreRevealedKey = 0,
   restoredAttempt = null,
@@ -243,6 +245,11 @@ export function SentencePracticeView({
 
   // Stop any active speech when unmounting
   useEffect(() => () => stopSpeech(), []);
+
+  // Report reveal state to parent so shared mobile overlays can clear the two-row rating bar
+  useEffect(() => {
+    onRevealChange?.(isRevealed);
+  }, [isRevealed, onRevealChange]);
 
   // Reset input, hint, revelation state, and scroll position whenever the active card or direction changes
   useEffect(() => {

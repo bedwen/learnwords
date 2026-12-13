@@ -92,6 +92,28 @@ export async function runNavigateAfterFlush(
   navigateFn(path);
 }
 
+export function getUndoOverlayBottomClass({
+  queueLength,
+  isActiveCardRevealed,
+  isCurrentReDrill,
+  sessionKind,
+}: {
+  queueLength: number;
+  isActiveCardRevealed: boolean;
+  isCurrentReDrill: boolean;
+  sessionKind: StudySessionKind;
+}): string {
+  if (queueLength === 0) {
+    return 'bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] md:bottom-5';
+  }
+  if (isActiveCardRevealed && !isCurrentReDrill && sessionKind !== 'practice') {
+    return queueLength === 1
+      ? 'bottom-[calc(11.5rem+env(safe-area-inset-bottom,0px))] sm:bottom-[calc(7rem+env(safe-area-inset-bottom,0px))] md:bottom-5'
+      : 'bottom-[calc(9.5rem+env(safe-area-inset-bottom,0px))] sm:bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:bottom-5';
+  }
+  return 'bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:bottom-5';
+}
+
 export function Study({ folderId }: StudyProps = {}) {
   const navigate = useNavigate();
   const toast = useToast();
@@ -109,6 +131,7 @@ export function Study({ folderId }: StudyProps = {}) {
     () => loadFlashcardDirection()
   );
   const [isRevealed, setIsRevealed] = useState(false);
+  const [sentenceIsRevealed, setSentenceIsRevealed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   // When true, disables CSS transition so the next card resets cleanly
   const [isTransitioning, setIsTransitioning] = useState(false);
@@ -373,6 +396,7 @@ export function Study({ folderId }: StudyProps = {}) {
         return next;
       });
       setIsRevealed(false);
+      setSentenceIsRevealed(false);
     },
     [flushPendingReview, setSearchParams]
   );
@@ -447,6 +471,7 @@ export function Study({ folderId }: StudyProps = {}) {
       setReDrillCounts({});
       setMissedWords([]);
       setIsRevealed(false);
+      setSentenceIsRevealed(false);
       setQueue(words);
     },
     [flushPendingReview]
@@ -501,6 +526,7 @@ export function Study({ folderId }: StudyProps = {}) {
 
       setIsTransitioning(true);
       setIsRevealed(false);
+      setSentenceIsRevealed(false);
       setQueue(transition.queue);
       setSessionReviews(transition.sessionReviews);
       setReDrillCounts(transition.reDrillCounts);
@@ -564,6 +590,7 @@ export function Study({ folderId }: StudyProps = {}) {
     setMissedWords(pending.previousState.missedWords);
     setSessionKind(pending.previousState.sessionKind ?? 'scheduled');
     setIsRevealed(true);
+    setSentenceIsRevealed(false);
     if (pending.mode === 'sentences') {
       setRestoredSentenceAttempt(pending.sentenceAttempt ?? null);
       setSentenceRestoreKey((k) => k + 1);
@@ -766,6 +793,7 @@ export function Study({ folderId }: StudyProps = {}) {
       });
       setFolderSwitcherOpen(false);
       setIsRevealed(false);
+      setSentenceIsRevealed(false);
     },
     [flushPendingReview, setSearchParams]
   );
@@ -823,15 +851,26 @@ export function Study({ folderId }: StudyProps = {}) {
     </div>
   );
 
+  useEffect(() => {
+    if (currentMode !== 'sentences' || queue.length === 0) {
+      setSentenceIsRevealed(false);
+    }
+  }, [currentMode, queue.length]);
+
   const isMobilePinnedStage = queue.length > 0;
-  const undoOverlayBottomClass = isMobilePinnedStage
-    ? 'bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:bottom-5'
-    : 'bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] md:bottom-5';
+  const isCurrentReDrill = isMobilePinnedStage ? isReDrillCard(queue[0].id, reDrillCounts) : false;
+  const isActiveCardRevealed = currentMode === 'sentences' ? sentenceIsRevealed : isRevealed;
+  const undoOverlayBottomClass = getUndoOverlayBottomClass({
+    queueLength: queue.length,
+    isActiveCardRevealed,
+    isCurrentReDrill,
+    sessionKind,
+  });
 
   const undoOverlay = pendingReview ? (
     <div
       data-testid="study-undo-overlay"
-      className={`fixed inset-x-0 ${undoOverlayBottomClass} z-40 pointer-events-none flex justify-center px-4`}
+      className={`fixed inset-x-0 ${undoOverlayBottomClass} z-40 pointer-events-none flex justify-center px-4 transition-[bottom] duration-200 ease-out`}
     >
       <StudyUndoBar
         word={pendingReview.wordText}
@@ -966,7 +1005,6 @@ export function Study({ folderId }: StudyProps = {}) {
   }
 
   const currentWord = queue[0];
-  const isCurrentReDrill = isReDrillCard(currentWord.id, reDrillCounts);
   const canRequeueCurrent = canRequeueCard(currentWord.id, reDrillCounts) && queue.length > 1;
   const totalInSession = sessionReviews.length + Math.max(0, queue.length - activeReDrillCount);
   const progressPercent = totalInSession > 0 ? Math.min(100, Math.round((sessionReviews.length / totalInSession) * 100)) : 0;
@@ -1217,6 +1255,7 @@ export function Study({ folderId }: StudyProps = {}) {
             onRefreshQueue={() => fetchQueue(false)}
             onEditWord={(word) => setEditingWord(word)}
             onSpeechError={handleSpeechError}
+            onRevealChange={setSentenceIsRevealed}
             restoreRevealedKey={sentenceRestoreKey}
             restoredAttempt={restoredSentenceAttempt}
           />
