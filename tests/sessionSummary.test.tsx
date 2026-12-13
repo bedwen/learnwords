@@ -334,6 +334,34 @@ describe('SessionSummary Component Markup', () => {
     expect(expandedHtml).toContain('Show fewer');
     expect(expandedHtml).toContain('aria-expanded="true"');
   });
+
+  it('renders practice completion summary with Practice Complete, No schedule change, and Again/Got it breakdown', () => {
+    const html = renderToStaticMarkup(
+      <SessionSummary
+        reviews={[
+          { wordId: 'w1', rating: 'again', mode: 'words' },
+          { wordId: 'w2', rating: 'good', mode: 'words' },
+          { wordId: 'w3', rating: 'good', mode: 'words' },
+        ]}
+        mode="words"
+        sessionKind="practice"
+        folderName="All Words"
+        onPracticeAll={vi.fn()}
+        onToggleMode={vi.fn()}
+        onNavigateHome={vi.fn()}
+        onNavigateWords={vi.fn()}
+      />
+    );
+
+    expect(html).toContain('Practice Complete');
+    expect(html).not.toContain('Session Complete');
+    expect(html).toContain('No schedule change');
+    expect(html).toContain('Practiced');
+    expect(html).toContain('Missed');
+    expect(html).toContain('Got it');
+    expect(html).not.toContain('data-testid="count-hard"');
+    expect(html).not.toContain('data-testid="count-easy"');
+  });
 });
 
 describe('SessionSummary Action Callbacks', () => {

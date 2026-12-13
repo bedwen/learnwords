@@ -51,6 +51,44 @@ export function generateId(): string {
   });
 }
 
+function isCardNotDue(
+  mastery: number,
+  nextReview: string | null | undefined,
+  nowIso: string
+): boolean {
+  if (mastery <= 0 || !nextReview) return false;
+  const nextMs = Date.parse(nextReview);
+  const nowMs = Date.parse(nowIso);
+  if (Number.isNaN(nextMs) || Number.isNaN(nowMs)) {
+    return nextReview > nowIso;
+  }
+  return nextMs > nowMs;
+}
+
+function clampNonDueResult(
+  currentMastery: number,
+  currentIntervalStep: number,
+  currentNextReview: string,
+  engineResult: { mastery: number; interval_step: number; next_review: string }
+): { mastery: number; interval_step: number; next_review: string } {
+  const engineNextMs = Date.parse(engineResult.next_review);
+  const currentNextMs = Date.parse(currentNextReview);
+  const clampedNextReview =
+    !Number.isNaN(engineNextMs) && !Number.isNaN(currentNextMs)
+      ? engineNextMs > currentNextMs
+        ? currentNextReview
+        : engineResult.next_review
+      : engineResult.next_review > currentNextReview
+        ? currentNextReview
+        : engineResult.next_review;
+
+  return {
+    mastery: Math.min(engineResult.mastery, currentMastery),
+    interval_step: Math.min(engineResult.interval_step, currentIntervalStep),
+    next_review: clampedNextReview,
+  };
+}
+
 /**
  * Autonomous Local Repository & Study Service.
  * Implements 100% offline, standalone client-side operations on native IndexedDB.
@@ -228,7 +266,19 @@ export class LocalRepository {
         next_review: currentState.sentence_next_review || nowIso,
         last_reviewed: currentState.sentence_last_reviewed || null,
       };
-      const engineResult = LearningEngine.processReview(sentenceState, allHistory, rating, nowIso);
+      const rawEngineResult = LearningEngine.processReview(sentenceState, allHistory, rating, nowIso);
+      const engineResult = isCardNotDue(
+        sentenceState.mastery,
+        currentState.sentence_next_review,
+        nowIso
+      )
+        ? clampNonDueResult(
+            sentenceState.mastery,
+            sentenceState.interval_step,
+            sentenceState.next_review,
+            rawEngineResult
+          )
+        : rawEngineResult;
 
       updatedState = {
         ...currentState,
@@ -255,7 +305,15 @@ export class LocalRepository {
       };
     } else {
       // Pure deterministic calculation for word flashcards
-      const engineResult = LearningEngine.processReview(currentState, allHistory, rating, nowIso);
+      const rawEngineResult = LearningEngine.processReview(currentState, allHistory, rating, nowIso);
+      const engineResult = isCardNotDue(currentState.mastery, currentState.next_review, nowIso)
+        ? clampNonDueResult(
+            currentState.mastery,
+            currentState.interval_step,
+            currentState.next_review,
+            rawEngineResult
+          )
+        : rawEngineResult;
 
       updatedState = {
         ...currentState,

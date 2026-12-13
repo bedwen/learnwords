@@ -6,6 +6,44 @@ import { LearningEngine } from './learningEngine';
 import { WordService } from './words'; // Reusing for fetching WordWithState
 import { FolderService } from './folders';
 
+function isCardNotDue(
+  mastery: number,
+  nextReview: string | null | undefined,
+  nowIso: string
+): boolean {
+  if (mastery <= 0 || !nextReview) return false;
+  const nextMs = Date.parse(nextReview);
+  const nowMs = Date.parse(nowIso);
+  if (Number.isNaN(nextMs) || Number.isNaN(nowMs)) {
+    return nextReview > nowIso;
+  }
+  return nextMs > nowMs;
+}
+
+function clampNonDueResult(
+  currentMastery: number,
+  currentIntervalStep: number,
+  currentNextReview: string,
+  engineResult: { mastery: number; interval_step: number; next_review: string }
+): { mastery: number; interval_step: number; next_review: string } {
+  const engineNextMs = Date.parse(engineResult.next_review);
+  const currentNextMs = Date.parse(currentNextReview);
+  const clampedNextReview =
+    !Number.isNaN(engineNextMs) && !Number.isNaN(currentNextMs)
+      ? engineNextMs > currentNextMs
+        ? currentNextReview
+        : engineResult.next_review
+      : engineResult.next_review > currentNextReview
+        ? currentNextReview
+        : engineResult.next_review;
+
+  return {
+    mastery: Math.min(engineResult.mastery, currentMastery),
+    interval_step: Math.min(engineResult.interval_step, currentIntervalStep),
+    next_review: clampedNextReview,
+  };
+}
+
 export class StudyService {
   /**
    * Get words due for review.
@@ -167,12 +205,24 @@ export class StudyService {
         next_review: state.sentence_next_review || now,
         last_reviewed: state.sentence_last_reviewed || null,
       };
-      const newSentenceEngineState = LearningEngine.processReview(
+      const rawSentenceEngineState = LearningEngine.processReview(
         sentenceState,
         historyRows,
         rating,
         now
       );
+      const newSentenceEngineState = isCardNotDue(
+        sentenceState.mastery,
+        state.sentence_next_review,
+        now
+      )
+        ? clampNonDueResult(
+            sentenceState.mastery,
+            sentenceState.interval_step,
+            sentenceState.next_review,
+            rawSentenceEngineState
+          )
+        : rawSentenceEngineState;
 
       const updateSentenceState = db.prepare(`
         UPDATE learning_states
@@ -217,7 +267,10 @@ export class StudyService {
       transaction();
     } else {
       // Process pure logic for word flashcards
-      const newEngineState = LearningEngine.processReview(state, historyRows, rating, now);
+      const rawEngineState = LearningEngine.processReview(state, historyRows, rating, now);
+      const newEngineState = isCardNotDue(state.mastery, state.next_review, now)
+        ? clampNonDueResult(state.mastery, state.interval_step, state.next_review, rawEngineState)
+        : rawEngineState;
 
       const updateState = db.prepare(`
         UPDATE learning_states

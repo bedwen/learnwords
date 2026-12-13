@@ -155,6 +155,17 @@ describe('Deferred undo, word patching, and compact controls', () => {
     expect(html).toContain('Good');
     expect(html).toContain('Undo');
     expect(html).toContain('btn-undo-rating');
+
+    const practiceHtml = renderToStaticMarkup(
+      React.createElement(StudyUndoBar, {
+        word: 'tenacious',
+        rating: 'good',
+        isPracticeRating: true,
+        onUndo: vi.fn(),
+      })
+    );
+    expect(practiceHtml).toContain('tenacious');
+    expect(practiceHtml).toContain('Got it');
   });
 
   it('hides [1]-[4] key hints on mobile viewports in SrsRatingBar with hidden md:inline', () => {

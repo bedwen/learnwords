@@ -10,6 +10,7 @@ import {
   ReviewRating,
   Folder,
   SentencePracticeDirection,
+  StudySessionKind,
 } from '../../types';
 import { isMobileApp } from '../../platform';
 import { speakText, stopSpeech } from '../../lib/speech';
@@ -55,6 +56,7 @@ export interface SentenceKeyContext {
   hasWord: boolean;
   direction: SentencePracticeDirection;
   canShowMoreHints: boolean;
+  isPracticeMode?: boolean;
 }
 
 export type SentenceKeyAction =
@@ -114,6 +116,11 @@ export function resolveSentenceKeyAction(
   }
 
   if (ctx.isRevealed && !ctx.submitting) {
+    if (ctx.isPracticeMode) {
+      if (e.key === '1') return { type: 'rate', rating: 'again', preventDefault: true };
+      if (e.key === '2') return { type: 'rate', rating: 'good', preventDefault: true };
+      return null;
+    }
     if (e.key === '1') return { type: 'rate', rating: 'again', preventDefault: true };
     if (e.key === '2') return { type: 'rate', rating: 'hard', preventDefault: true };
     if (e.key === '3') return { type: 'rate', rating: 'good', preventDefault: true };
@@ -127,6 +134,7 @@ interface SentencePracticeViewProps {
   queue: WordWithState[];
   folders: Folder[];
   isReDrill?: boolean;
+  sessionKind?: StudySessionKind;
   canRequeue?: boolean;
   onReview: (rating: ReviewRating) => Promise<void>;
   onSwitchToFlashcards: () => void;
@@ -140,6 +148,7 @@ export function SentencePracticeView({
   queue,
   folders,
   isReDrill = false,
+  sessionKind = 'scheduled',
   canRequeue = true,
   onReview,
   onSwitchToFlashcards,
@@ -257,6 +266,7 @@ export function SentencePracticeView({
         hasWord: Boolean(currentWord && queue.length > 0),
         direction,
         canShowMoreHints: hintLevel < hintSteps.length,
+        isPracticeMode: isReDrill || sessionKind === 'practice',
       });
 
       if (!action) return;
@@ -298,6 +308,8 @@ export function SentencePracticeView({
     direction,
     hintLevel,
     hintSteps.length,
+    isReDrill,
+    sessionKind,
   ]);
 
   const getWordFolderLabels = (word: WordWithState): string => {
@@ -650,6 +662,8 @@ export function SentencePracticeView({
             <SrsRatingBar
               intervalStep={sentenceIntervalStep}
               canRequeue={canRequeue}
+              isReDrill={isReDrill}
+              sessionKind={sessionKind}
               disabled={submitting}
               onRate={handleRatingSubmit}
             />

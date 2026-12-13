@@ -206,6 +206,80 @@ describe('studySession in-session lapse re-queueing', () => {
     expect(state.missedWords).toEqual([]);
     expect(toastError).toHaveBeenCalledWith('Failed to submit review. Please try again.');
   });
+
+  it('does not regress interval_step or sentence_interval_step a second time on re-drill Again', () => {
+    const wWord = makeWord('w1', 'tenacious', 3, 4);
+    const initialWords: StudySessionState = {
+      queue: [wWord],
+      sessionReviews: [],
+      reDrillCounts: {},
+      missedWords: [],
+      sessionKind: 'scheduled',
+    };
+
+    // Initial lapse regresses interval_step once (3 -> 2) and submits
+    const first = applyStudyRating(initialWords, 'again', 'words');
+    expect(first.shouldSubmitReview).toBe(true);
+    expect(first.queue[0].learning_state.interval_step).toBe(2);
+
+    // Re-drill lapse must NOT regress interval_step again (stays 2) and must NOT submit
+    const second = applyStudyRating(first, 'again', 'words');
+    expect(second.shouldSubmitReview).toBe(false);
+    expect(second.wasRequeued).toBe(true);
+    expect(second.queue[0].learning_state.interval_step).toBe(2);
+
+    // Same guarantee for sentences mode (sentence_interval_step 4 -> 3 -> stays 3)
+    const initialSentences: StudySessionState = {
+      queue: [wWord],
+      sessionReviews: [],
+      reDrillCounts: {},
+      missedWords: [],
+      sessionKind: 'scheduled',
+    };
+    const sFirst = applyStudyRating(initialSentences, 'again', 'sentences');
+    expect(sFirst.shouldSubmitReview).toBe(true);
+    expect(sFirst.queue[0].learning_state.sentence_interval_step).toBe(3);
+
+    const sSecond = applyStudyRating(sFirst, 'again', 'sentences');
+    expect(sSecond.shouldSubmitReview).toBe(false);
+    expect(sSecond.wasRequeued).toBe(true);
+    expect(sSecond.queue[0].learning_state.sentence_interval_step).toBe(3);
+  });
+
+  it('never submits reviews or regresses intervals during practice sessions while tracking local progress', () => {
+    const w1 = makeWord('w1', 'tenacious', 3, 3);
+    const w2 = makeWord('w2', 'lucid', 2, 2);
+
+    const initial: StudySessionState = {
+      queue: [w1, w2],
+      sessionReviews: [],
+      reDrillCounts: {},
+      missedWords: [],
+      sessionKind: 'practice',
+    };
+
+    // Practice Again: no submission, no interval regression, re-queued locally, recorded in sessionReviews & missedWords
+    const afterAgain = applyStudyRating(initial, 'again', 'words');
+    expect(afterAgain.sessionKind).toBe('practice');
+    expect(afterAgain.shouldSubmitReview).toBe(false);
+    expect(afterAgain.wasRequeued).toBe(true);
+    expect(afterAgain.queue.find((w) => w.id === 'w1')!.learning_state.interval_step).toBe(3);
+    expect(afterAgain.sessionReviews).toEqual([{ wordId: 'w1', rating: 'again', mode: 'words' }]);
+    expect(afterAgain.missedWords.map((w) => w.id)).toEqual(['w1']);
+
+    // Practice Got it (good) on w2: no submission, clears w2, records locally
+    const afterGotIt = applyStudyRating(afterAgain, 'good', 'words');
+    expect(afterGotIt.shouldSubmitReview).toBe(false);
+    expect(afterGotIt.wasRequeued).toBe(false);
+    expect(afterGotIt.sessionReviews).toHaveLength(2);
+    expect(afterGotIt.queue.map((w) => w.id)).toEqual(['w1']);
+
+    // Re-drill Got it on w1: no submission, no duplicate sessionReviews, queue finishes
+    const finished = applyStudyRating(afterGotIt, 'good', 'words');
+    expect(finished.shouldSubmitReview).toBe(false);
+    expect(finished.queue).toHaveLength(0);
+    expect(finished.sessionReviews).toHaveLength(2);
+  });
 });
 
 describe('SrsRatingBar component', () => {
@@ -262,5 +336,54 @@ describe('SrsRatingBar component', () => {
       expect(onRate).toHaveBeenLastCalledWith(rating);
     });
     expect(onRate).toHaveBeenCalledTimes(4);
+  });
+
+  it('renders two-button binary bar (Again / Got it) for in-session re-drills and practice sessions', () => {
+    const reDrillHtml = renderToStaticMarkup(
+      React.createElement(SrsRatingBar, {
+        intervalStep: 3,
+        canRequeue: true,
+        isReDrill: true,
+        onRate: vi.fn(),
+      })
+    );
+
+    expect(reDrillHtml).toContain('data-mode="practice"');
+    expect(reDrillHtml).toContain('Again');
+    expect(reDrillHtml).toContain('This session');
+    expect(reDrillHtml).toContain('[1]');
+    expect(reDrillHtml).toContain('Got it');
+    expect(reDrillHtml).toContain('No schedule change');
+    expect(reDrillHtml).toContain('[2]');
+    expect(reDrillHtml).toContain('Schedule unchanged');
+    expect(reDrillHtml).not.toContain('Hard');
+    expect(reDrillHtml).not.toContain('Easy');
+    expect(reDrillHtml).not.toContain('[3]');
+    expect(reDrillHtml).not.toContain('[4]');
+
+    const capReachedHtml = renderToStaticMarkup(
+      React.createElement(SrsRatingBar, {
+        intervalStep: 3,
+        canRequeue: false,
+        sessionKind: 'practice',
+        onRate: vi.fn(),
+      })
+    );
+    expect(capReachedHtml).toContain('Finish card');
+    expect(capReachedHtml).toContain('Got it');
+    expect(capReachedHtml).toContain('No schedule change');
+
+    const onRate = vi.fn();
+    const tree = SrsRatingBar({
+      intervalStep: 2,
+      sessionKind: 'practice',
+      onRate,
+    });
+    const grid = tree.props.children[0];
+    expect(grid.props.children).toHaveLength(2);
+    grid.props.children[0].props.onClick();
+    expect(onRate).toHaveBeenLastCalledWith('again');
+    grid.props.children[1].props.onClick();
+    expect(onRate).toHaveBeenLastCalledWith('good');
   });
 });

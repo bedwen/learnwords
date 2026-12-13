@@ -9,7 +9,13 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
-import { ReviewRating, StudyMode, SessionReviewItem, WordWithState } from '../../types';
+import {
+  ReviewRating,
+  StudyMode,
+  StudySessionKind,
+  SessionReviewItem,
+  WordWithState,
+} from '../../types';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 
@@ -18,6 +24,7 @@ export const VISIBLE_MISSED_WORDS_LIMIT = 5;
 export interface SessionSummaryProps {
   reviews: SessionReviewItem[];
   mode: StudyMode;
+  sessionKind?: StudySessionKind;
   folderName: string;
   missedWords?: WordWithState[];
   defaultExpandMissed?: boolean;
@@ -176,6 +183,7 @@ function MissedWordsSection({
 export function SessionSummary({
   reviews,
   mode,
+  sessionKind = 'scheduled',
   folderName,
   missedWords,
   defaultExpandMissed = false,
@@ -191,10 +199,12 @@ export function SessionSummary({
     hardCount,
     goodCount,
     easyCount,
+    correctCount,
     needsReviewCount,
     accuracy,
   } = calculateSessionMetrics(reviews);
 
+  const isPractice = sessionKind === 'practice';
   const missedList = missedWords ?? [];
   const showDrillMissed =
     needsReviewCount > 0 && missedList.length > 0 && typeof onDrillMissed === 'function';
@@ -203,14 +213,21 @@ export function SessionSummary({
   const practiceAllLabel = isSentences ? 'Practice All Sentences' : 'Practice All Words';
   const switchModeLabel = isSentences ? 'Word Flashcards' : 'Sentence Practice';
 
-  const ratingSegments = [
-    { key: 'again', label: 'Again', count: againCount, bgClass: 'bg-recall-again' },
-    { key: 'hard', label: 'Hard', count: hardCount, bgClass: 'bg-recall-hard' },
-    { key: 'good', label: 'Good', count: goodCount, bgClass: 'bg-recall-good' },
-    { key: 'easy', label: 'Easy', count: easyCount, bgClass: 'bg-recall-easy' },
-  ];
+  const ratingSegments = isPractice
+    ? [
+        { key: 'again', label: 'Again', count: againCount, bgClass: 'bg-recall-again' },
+        { key: 'good', label: 'Got it', count: correctCount, bgClass: 'bg-recall-good' },
+      ]
+    : [
+        { key: 'again', label: 'Again', count: againCount, bgClass: 'bg-recall-again' },
+        { key: 'hard', label: 'Hard', count: hardCount, bgClass: 'bg-recall-hard' },
+        { key: 'good', label: 'Good', count: goodCount, bgClass: 'bg-recall-good' },
+        { key: 'easy', label: 'Easy', count: easyCount, bgClass: 'bg-recall-easy' },
+      ];
 
-  const barAriaLabel = `Rating distribution: Again ${againCount}, Hard ${hardCount}, Good ${goodCount}, Easy ${easyCount}`;
+  const barAriaLabel = isPractice
+    ? `Practice outcome distribution: Again ${againCount}, Got it ${correctCount}`
+    : `Rating distribution: Again ${againCount}, Hard ${hardCount}, Good ${goodCount}, Easy ${easyCount}`;
 
   return (
     <div className="py-10 sm:py-16 flex flex-col items-center justify-center text-center max-w-[540px] mx-auto w-full px-4">
@@ -222,11 +239,17 @@ export function SessionSummary({
           </div>
           <div className="space-y-1">
             <h2 className="font-serif text-2xl sm:text-[28px] leading-tight font-medium tracking-tight text-foreground">
-              Session Complete
+              {isPractice ? 'Practice Complete' : 'Session Complete'}
             </h2>
             <p className="text-sm text-muted-foreground">
               {isSentences ? 'Sentence Practice' : 'Word Flashcards'} ·{' '}
               <span className="font-medium text-foreground">{folderName}</span>
+              {isPractice && (
+                <>
+                  {' · '}
+                  <span data-testid="practice-summary-note">No schedule change</span>
+                </>
+              )}
             </p>
           </div>
         </div>
@@ -236,7 +259,7 @@ export function SessionSummary({
           <div className="grid grid-cols-3 gap-4 text-center">
             <div className="flex flex-col items-center justify-center">
               <span className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium">
-                Reviewed
+                {isPractice ? 'Practiced' : 'Reviewed'}
               </span>
               <span
                 className="mt-1 text-2xl font-semibold text-foreground tabular-nums"
@@ -260,7 +283,7 @@ export function SessionSummary({
 
             <div className="flex flex-col items-center justify-center">
               <span className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium">
-                Needs Review
+                {isPractice ? 'Missed' : 'Needs Review'}
               </span>
               <span
                 className={`mt-1 text-2xl font-semibold tabular-nums ${
@@ -293,29 +316,43 @@ export function SessionSummary({
                 )}
             </div>
 
-            <p className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs tabular-nums">
-              <span className="text-recall-again">
-                Again <span data-testid="count-again">{againCount}</span>
-              </span>
-              <span aria-hidden="true" className="text-border">
-                ·
-              </span>
-              <span className="text-recall-hard">
-                Hard <span data-testid="count-hard">{hardCount}</span>
-              </span>
-              <span aria-hidden="true" className="text-border">
-                ·
-              </span>
-              <span className="text-recall-good">
-                Good <span data-testid="count-good">{goodCount}</span>
-              </span>
-              <span aria-hidden="true" className="text-border">
-                ·
-              </span>
-              <span className="text-recall-easy">
-                Easy <span data-testid="count-easy">{easyCount}</span>
-              </span>
-            </p>
+            {isPractice ? (
+              <p className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs tabular-nums">
+                <span className="text-recall-again">
+                  Again <span data-testid="count-again">{againCount}</span>
+                </span>
+                <span aria-hidden="true" className="text-border">
+                  ·
+                </span>
+                <span className="text-recall-good">
+                  Got it <span data-testid="count-good">{correctCount}</span>
+                </span>
+              </p>
+            ) : (
+              <p className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs tabular-nums">
+                <span className="text-recall-again">
+                  Again <span data-testid="count-again">{againCount}</span>
+                </span>
+                <span aria-hidden="true" className="text-border">
+                  ·
+                </span>
+                <span className="text-recall-hard">
+                  Hard <span data-testid="count-hard">{hardCount}</span>
+                </span>
+                <span aria-hidden="true" className="text-border">
+                  ·
+                </span>
+                <span className="text-recall-good">
+                  Good <span data-testid="count-good">{goodCount}</span>
+                </span>
+                <span aria-hidden="true" className="text-border">
+                  ·
+                </span>
+                <span className="text-recall-easy">
+                  Easy <span data-testid="count-easy">{easyCount}</span>
+                </span>
+              </p>
+            )}
           </div>
         </div>
 

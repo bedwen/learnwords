@@ -129,8 +129,11 @@ describe('Word Trash Bin Feature (D033)', () => {
     it('restores a word safely and preserves 100% of learning_states (SRS progress invariance)', () => {
       const word = WordService.createWord({ word: 'persist', meaning: 'continue firmly', level: 'B1' });
 
-      // Simulate reviews to establish SRS progress
+      // Simulate reviews to establish SRS progress (making the card due before the second review)
       StudyService.processReview(word.id, 'good'); // mastery = 1, interval_step = 1
+      db()
+        .prepare('UPDATE learning_states SET next_review = ? WHERE word_id = ?')
+        .run('2020-01-01T00:00:00.000Z', word.id);
       StudyService.processReview(word.id, 'good'); // mastery = 2, interval_step = 2
 
       const stateBeforeDelete = db().prepare('SELECT * FROM learning_states WHERE word_id = ?').get(word.id) as any;
