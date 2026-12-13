@@ -300,7 +300,7 @@ describe('Study active-session back guard & StudyLeaveSheet', () => {
 });
 
 describe('SyncStatusNotice', () => {
-  it('renders Warm Vellum auth-failure notice with Fix action and dismiss button', () => {
+  it('renders Warm Vellum auth-failure notice offset below header with Fix action and 44x44px mobile dismiss button', () => {
     const html = renderToStaticMarkup(
       React.createElement(SyncStatusNotice, {
         category: 'auth',
@@ -311,10 +311,12 @@ describe('SyncStatusNotice', () => {
 
     expect(html).toContain('data-testid="sync-status-notice"');
     expect(html).toContain('data-failure-category="auth"');
+    expect(html).toContain('top-[calc(4.25rem+env(safe-area-inset-top,0px))]');
     expect(html).toContain('Sync paused');
-    expect(html).toContain('Pairing token expired');
+    expect(html).toContain('Pairing code expired');
     expect(html).toContain('Fix');
     expect(html).toContain('aria-label="Dismiss sync notice"');
+    expect(html).toContain('min-h-[44px] min-w-[44px]');
     expect(html).toContain('bg-recall-again');
   });
 
@@ -329,7 +331,7 @@ describe('SyncStatusNotice', () => {
 
     expect(html).toContain('data-failure-category="merge"');
     expect(html).toContain('Sync failed');
-    expect(html).toContain('Review LAN sync settings');
+    expect(html).toContain('Review Direct Wi-Fi Sync settings');
     expect(html).toContain('Fix');
   });
 });
