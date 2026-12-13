@@ -49,18 +49,38 @@ export const ALLOWED_LOOPBACK_HOSTS: ReadonlySet<string> = new Set([
   '[::1]',
 ]);
 
-/** RFC 1918 private network origin matcher for LAN Wi-Fi sync. */
-const RFC1918_ORIGIN_REGEX = /^https?:\/\/(?:192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(?::\d+)?$/;
+export interface CreateAppOptions {
+  allowLan?: boolean;
+  lanMode?: boolean;
+  allowedLanOrigins?: string[];
+  tokenManager?: LanTokenManager;
+  port?: number;
+  lanRateLimit?: {
+    windowMs?: number;
+    limit?: number;
+  };
+}
 
-/** mDNS (.local) hostname origin matcher for LAN discovery. */
-const MDNS_ORIGIN_REGEX = /^https?:\/\/[a-zA-Z0-9._-]+\.local(?::\d+)?$/i;
+/** Expected application ports allowed for cross-origin LAN requests when --lan is enabled. */
+export const ALLOWED_LAN_PORTS: ReadonlySet<string> = new Set(['3001', '4173', '5173']);
 
-/** RFC 1918 private IPv4 hostname matcher for LAN mode Host header validation. */
-const RFC1918_HOST_REGEX =
-  /^(?:192\.168\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)|10\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)|172\.(?:1[6-9]|2\d|3[01])\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))$/;
+const ALLOWED_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'];
+const LOCAL_ALLOWED_HEADERS = ['Content-Type', 'Authorization', 'X-Confirm-Replace'];
+const LAN_ALLOWED_HEADERS = ['Content-Type', 'Authorization'];
 
-/** mDNS (.local) hostname matcher for LAN mode Host header validation. */
-const MDNS_HOST_REGEX = /^(?:[a-zA-Z0-9](?:[a-zA-Z0-9_-]*[a-zA-Z0-9])?\.)+local$/i;
+/** Strict http(s) origin with explicit port and no credentials, path, query, or fragment. */
+const LAN_ORIGIN_REGEX = /^https?:\/\/([^/:?#\s@]+):(\d+)$/i;
+
+/** Strict decimal IPv4 octet (0-255, no leading zeros). */
+const IPV4_OCTET = '(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
+
+/** RFC 1918 private IPv4 address matcher with valid 0-255 octets. */
+const RFC1918_IPV4_REGEX = new RegExp(
+  `^(?:10\\.${IPV4_OCTET}\\.${IPV4_OCTET}\\.${IPV4_OCTET}|172\\.(?:1[6-9]|2\\d|3[01])\\.${IPV4_OCTET}\\.${IPV4_OCTET}|192\\.168\\.${IPV4_OCTET}\\.${IPV4_OCTET})$`
+);
+
+/** Valid mDNS (.local) hostname matcher for LAN discovery. */
+const MDNS_HOST_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.local$/i;
 
 function isValidPort(portStr: string): boolean {
   if (!/^\d{1,5}$/.test(portStr)) return false;
@@ -103,27 +123,47 @@ export function parseHostHeader(rawHost: string | undefined): string | null {
 
 /**
  * Validates whether an HTTP Host header is permitted for the current bind mode.
- * Always allows loopback hosts; additionally allows RFC 1918 IPv4 and `.local`
- * mDNS hostnames when `allowLan` is enabled.
+ * Always allows loopback hosts; additionally allows RFC 1918 IPv4, `.local`
+ * mDNS hostnames, and the host's LAN IP when `allowLan` is enabled.
  */
 export function isAllowedHost(rawHost: string | undefined, allowLan = false): boolean {
   const hostname = parseHostHeader(rawHost);
   if (!hostname) return false;
   if (ALLOWED_LOOPBACK_HOSTS.has(hostname)) return true;
   if (allowLan) {
-    if (RFC1918_HOST_REGEX.test(hostname)) return true;
+    if (RFC1918_IPV4_REGEX.test(hostname)) return true;
     if (MDNS_HOST_REGEX.test(hostname)) return true;
+    const lanIp = getLanIpAddress();
+    if (lanIp !== null && hostname === lanIp) return true;
   }
   return false;
 }
 
-function isAllowedOrigin(origin: string | undefined): boolean {
+function isAllowedLanOrigin(origin: string, options: CreateAppOptions): boolean {
+  if (options.allowedLanOrigins) {
+    return options.allowedLanOrigins.includes(origin);
+  }
+
+  const match = LAN_ORIGIN_REGEX.exec(origin);
+  if (!match) return false;
+
+  const [, host, port] = match;
+  if (!ALLOWED_LAN_PORTS.has(port)) return false;
+
+  if (RFC1918_IPV4_REGEX.test(host)) return true;
+  if (MDNS_HOST_REGEX.test(host)) return true;
+
+  const lanIp = getLanIpAddress();
+  return lanIp !== null && host === lanIp;
+}
+
+export function isAllowedOrigin(origin: string | undefined, options: CreateAppOptions = {}): boolean {
   // Requests without an Origin header come from local tools (curl, scripts)
   // or same-origin navigation, which are not cross-origin browser requests.
   if (!origin) return true;
   if (ALLOWED_ORIGINS.includes(origin)) return true;
-  if (RFC1918_ORIGIN_REGEX.test(origin)) return true;
-  return MDNS_ORIGIN_REGEX.test(origin);
+  if (!options.lanMode) return false;
+  return isAllowedLanOrigin(origin, options);
 }
 
 /**
@@ -177,12 +217,14 @@ export const hostGuard = createHostGuard(false);
  * CORS alone only hides responses; it does not stop "simple" cross-origin
  * requests (e.g. form POSTs) from executing side effects.
  */
-function originGuard(req: Request, res: Response, next: NextFunction): void {
-  if (!isAllowedOrigin(req.headers.origin)) {
-    res.status(403).json({ error: 'Origin not allowed' });
-    return;
-  }
-  next();
+function createOriginGuard(options: CreateAppOptions) {
+  return function originGuard(req: Request, res: Response, next: NextFunction): void {
+    if (!isAllowedOrigin(req.headers.origin, options)) {
+      res.status(403).json({ error: 'Origin not allowed' });
+      return;
+    }
+    next();
+  };
 }
 
 const standardJsonParser = express.json({ limit: '1mb' });
@@ -195,19 +237,14 @@ function jsonBodyParser(req: Request, res: Response, next: NextFunction): void {
   standardJsonParser(req, res, next);
 }
 
-export interface CreateAppOptions {
-  allowLan?: boolean;
-  tokenManager?: LanTokenManager;
-  port?: number;
-  lanRateLimit?: {
-    windowMs?: number;
-    limit?: number;
-  };
-}
-
 export function createApp(options: CreateAppOptions = {}): express.Express {
   const app = express();
-  const allowLan = Boolean(options.allowLan);
+  const allowLan = Boolean(options.allowLan ?? options.lanMode);
+  const normalizedOptions: CreateAppOptions = {
+    allowLan,
+    lanMode: options.lanMode ?? false,
+    allowedLanOrigins: options.allowedLanOrigins,
+  };
   const tokenManager = options.tokenManager ?? createLanTokenManager();
   const lanRateLimiter = rateLimit({
     windowMs: options.lanRateLimit?.windowMs ?? 15 * 60 * 1000,
@@ -221,10 +258,17 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
   app.disable('x-powered-by');
   app.use(securityHeaders);
   app.use(createHostGuard(allowLan));
-  app.use(originGuard);
+  app.use(createOriginGuard(normalizedOptions));
   app.use(
-    cors({
-      origin: (origin, callback) => callback(null, isAllowedOrigin(origin)),
+    cors((req, callback) => {
+      const origin = req.headers.origin;
+      const allowed = isAllowedOrigin(origin, normalizedOptions);
+      const isLocalOrigin = !origin || ALLOWED_ORIGINS.includes(origin);
+      callback(null, {
+        origin: allowed,
+        methods: ALLOWED_METHODS,
+        allowedHeaders: isLocalOrigin ? LOCAL_ALLOWED_HEADERS : LAN_ALLOWED_HEADERS,
+      });
     })
   );
   app.use(lanRateLimiter);
