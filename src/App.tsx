@@ -17,6 +17,7 @@ import { DataManagement } from './pages/DataManagement';
 import { ThemeToggle } from './components/ui/ThemeToggle';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { SyncStatusNotice } from './components/ui/SyncStatusNotice';
+import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider, useToast } from './context/ToastContext';
 import { BackButtonProvider } from './context/BackButtonContext';
 import { isLocalDatabaseInitialized, hydrateLocalDatabase } from './storage/syncHydrator';
@@ -293,11 +294,13 @@ function AppContent() {
 
 export function App() {
   return (
-    <ToastProvider>
-      <BackButtonProvider>
-        <AppContent />
-      </BackButtonProvider>
-    </ToastProvider>
+    <ThemeProvider>
+      <ToastProvider>
+        <BackButtonProvider>
+          <AppContent />
+        </BackButtonProvider>
+      </ToastProvider>
+    </ThemeProvider>
   );
 }
 
