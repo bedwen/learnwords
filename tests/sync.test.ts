@@ -575,12 +575,60 @@ describe('LAN Peer Sync & Smart Merge', () => {
       expect(bundle.words.some((w: any) => w.word === 'export_me')).toBe(true);
     });
 
-    it('allows CORS requests from RFC 1918 private network origins', async () => {
-      const res = await fetch(`${baseUrl}/api/sync/bundle`, {
-        headers: { Origin: 'http://192.168.1.150:5173' },
+    it('rejects CORS requests from RFC 1918 and .local origins in default localhost mode', async () => {
+      const blockedOrigins = [
+        'http://192.168.1.150:5173',
+        'http://192.168.1.99:8080',
+        'http://my-pc.local:3001',
+        'http://untrusted-peer.local:9000',
+      ];
+
+      for (const origin of blockedOrigins) {
+        const exportRes = await fetch(`${baseUrl}/api/data/export`, {
+          headers: { Origin: origin },
+        });
+        expect(exportRes.status).toBe(403);
+        expect(exportRes.headers.get('access-control-allow-origin')).toBeNull();
+
+        const preflightRes = await fetch(`${baseUrl}/api/data/import`, {
+          method: 'OPTIONS',
+          headers: {
+            Origin: origin,
+            'Access-Control-Request-Method': 'POST',
+            'Access-Control-Request-Headers': 'content-type,x-confirm-replace',
+          },
+        });
+        expect(preflightRes.status).toBe(403);
+        expect(preflightRes.headers.get('access-control-allow-origin')).toBeNull();
+        expect(preflightRes.headers.get('access-control-allow-headers')).toBeNull();
+
+        const postWordRes = await fetch(`${baseUrl}/api/words`, {
+          method: 'POST',
+          headers: {
+            Origin: origin,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ word: 'blocked', meaning: 'should fail', level: 'A1' }),
+        });
+        expect(postWordRes.status).toBe(403);
+        expect(postWordRes.headers.get('access-control-allow-origin')).toBeNull();
+      }
+    });
+
+    it('allows X-Confirm-Replace in CORS preflight for localhost origins in ALLOWED_ORIGINS', async () => {
+      const preflightRes = await fetch(`${baseUrl}/api/data/import`, {
+        method: 'OPTIONS',
+        headers: {
+          Origin: 'http://localhost:5173',
+          'Access-Control-Request-Method': 'POST',
+          'Access-Control-Request-Headers': 'content-type,x-confirm-replace',
+        },
       });
-      expect(res.status).toBe(200);
-      expect(res.headers.get('access-control-allow-origin')).toBe('http://192.168.1.150:5173');
+      expect(preflightRes.status).toBe(204);
+      expect(preflightRes.headers.get('access-control-allow-origin')).toBe('http://localhost:5173');
+      const allowedHeaders = preflightRes.headers.get('access-control-allow-headers') || '';
+      expect(allowedHeaders.toLowerCase()).toContain('content-type');
+      expect(allowedHeaders.toLowerCase()).toContain('x-confirm-replace');
     });
 
     it('rejects CORS requests from untrusted public origins', async () => {
@@ -589,8 +637,9 @@ describe('LAN Peer Sync & Smart Merge', () => {
       });
       expect(res.status).toBe(403);
     });
+
     it('allows CORS requests from Capacitor Android/iOS origins (https://localhost, capacitor://localhost) and returns LAN info on /api/sync/info', async () => {
-      for (const origin of ['https://localhost', 'http://localhost', 'capacitor://localhost', 'ionic://localhost', 'http://my-pc.local:3001']) {
+      for (const origin of ['https://localhost', 'http://localhost', 'capacitor://localhost', 'ionic://localhost']) {
         const healthRes = await fetch(`${baseUrl}/api/health`, {
           headers: { Origin: origin },
         });
@@ -607,6 +656,122 @@ describe('LAN Peer Sync & Smart Merge', () => {
         expect(body.port).toBe(3001);
         expect('lanIp' in body).toBe(true);
         expect('peerUrl' in body).toBe(true);
+      }
+    });
+  });
+
+  describe('HTTP Sync Routes in LAN mode (createApp({ lanMode: true }))', () => {
+    let server: Server;
+    let baseUrl: string;
+
+    beforeEach(async () => {
+      const app = createApp({ lanMode: true });
+      await new Promise<void>((resolve) => {
+        server = app.listen(0, '127.0.0.1', () => {
+          const port = (server.address() as AddressInfo).port;
+          baseUrl = `http://127.0.0.1:${port}`;
+          resolve();
+        });
+      });
+    });
+
+    afterEach(async () => {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    });
+
+    it('allows CORS requests from valid RFC 1918 and .local origins on expected app ports', async () => {
+      const allowedLanOrigins = [
+        'http://192.168.1.150:5173',
+        'http://10.0.0.5:3001',
+        'http://172.16.0.10:4173',
+        'http://my-pc.local:3001',
+      ];
+
+      for (const origin of allowedLanOrigins) {
+        const res = await fetch(`${baseUrl}/api/sync/bundle`, {
+          headers: { Origin: origin },
+        });
+        expect(res.status).toBe(200);
+        expect(res.headers.get('access-control-allow-origin')).toBe(origin);
+      }
+    });
+
+    it('rejects invalid IPv4 octets, unexpected ports, and public origins even in LAN mode', async () => {
+      const rejectedOrigins = [
+        'http://192.168.1.999:5173',
+        'http://192.168.256.1:3001',
+        'http://192.168.1.99:8080',
+        'http://untrusted-peer.local:9000',
+        'http://192.168.1.150',
+        'http://malicious-website.com:5173',
+      ];
+
+      for (const origin of rejectedOrigins) {
+        const res = await fetch(`${baseUrl}/api/sync/bundle`, {
+          headers: { Origin: origin },
+        });
+        expect(res.status).toBe(403);
+        expect(res.headers.get('access-control-allow-origin')).toBeNull();
+      }
+    });
+
+    it('excludes X-Confirm-Replace from LAN cross-origin preflight while allowing it for localhost', async () => {
+      const lanPreflight = await fetch(`${baseUrl}/api/data/import`, {
+        method: 'OPTIONS',
+        headers: {
+          Origin: 'http://192.168.1.150:5173',
+          'Access-Control-Request-Method': 'POST',
+          'Access-Control-Request-Headers': 'content-type,x-confirm-replace',
+        },
+      });
+      expect(lanPreflight.status).toBe(204);
+      expect(lanPreflight.headers.get('access-control-allow-origin')).toBe('http://192.168.1.150:5173');
+      const lanAllowedHeaders = (lanPreflight.headers.get('access-control-allow-headers') || '').toLowerCase();
+      expect(lanAllowedHeaders).toContain('content-type');
+      expect(lanAllowedHeaders).not.toContain('x-confirm-replace');
+
+      const localPreflight = await fetch(`${baseUrl}/api/data/import`, {
+        method: 'OPTIONS',
+        headers: {
+          Origin: 'http://localhost:5173',
+          'Access-Control-Request-Method': 'POST',
+          'Access-Control-Request-Headers': 'content-type,x-confirm-replace',
+        },
+      });
+      expect(localPreflight.status).toBe(204);
+      const localAllowedHeaders = (localPreflight.headers.get('access-control-allow-headers') || '').toLowerCase();
+      expect(localAllowedHeaders).toContain('x-confirm-replace');
+    });
+
+    it('supports explicit allowedLanOrigins allowlist when configured', async () => {
+      const customApp = createApp({
+        lanMode: true,
+        allowedLanOrigins: ['http://192.168.1.50:5173'],
+      });
+      let customServer: Server;
+      let customBaseUrl = '';
+      await new Promise<void>((resolve) => {
+        customServer = customApp.listen(0, '127.0.0.1', () => {
+          const port = (customServer.address() as AddressInfo).port;
+          customBaseUrl = `http://127.0.0.1:${port}`;
+          resolve();
+        });
+      });
+
+      try {
+        const allowedRes = await fetch(`${customBaseUrl}/api/health`, {
+          headers: { Origin: 'http://192.168.1.50:5173' },
+        });
+        expect(allowedRes.status).toBe(200);
+        expect(allowedRes.headers.get('access-control-allow-origin')).toBe('http://192.168.1.50:5173');
+
+        const blockedRes = await fetch(`${customBaseUrl}/api/health`, {
+          headers: { Origin: 'http://192.168.1.51:5173' },
+        });
+        expect(blockedRes.status).toBe(403);
+        expect(blockedRes.headers.get('access-control-allow-origin')).toBeNull();
+      } finally {
+        await new Promise<void>((resolve) => customServer.close(() => resolve()));
       }
     });
   });
