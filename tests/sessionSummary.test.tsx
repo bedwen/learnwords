@@ -235,4 +235,74 @@ describe('SessionSummary Action Callbacks', () => {
     btnWords.props.onClick();
     expect(onNavigateWords).toHaveBeenCalledTimes(1);
   });
+
+  it('renders Drill Missed (N) when needsReviewCount > 0 and triggers onDrillMissed', () => {
+    const onDrillMissed = vi.fn();
+    const missedWord = {
+      id: 'w1',
+      word: 'ephemeral',
+      meaning: 'short-lived',
+      level: 'C1' as const,
+      created_at: '2025-01-01T00:00:00.000Z',
+      updated_at: 1,
+      sync_id: 's1',
+      deleted_at: null,
+      learning_state: {
+        id: 'ls1',
+        word_id: 'w1',
+        mastery: 1,
+        interval_step: 0,
+        next_review: '2025-01-02T00:00:00.000Z',
+        review_count: 1,
+        correct_count: 0,
+        wrong_count: 1,
+        consecutive_correct: 0,
+      },
+    };
+
+    const props: SessionSummaryProps = {
+      reviews: [
+        { wordId: 'w1', rating: 'again', mode: 'words' },
+        { wordId: 'w2', rating: 'good', mode: 'words' },
+      ],
+      mode: 'words',
+      folderName: 'All Words',
+      missedWords: [missedWord],
+      onDrillMissed,
+      onPracticeAll: vi.fn(),
+      onToggleMode: vi.fn(),
+      onNavigateHome: vi.fn(),
+      onNavigateWords: vi.fn(),
+    };
+
+    const html = renderToStaticMarkup(<SessionSummary {...props} />);
+    expect(html).toContain('Drill Missed (1)');
+
+    const tree = SessionSummary(props);
+    const card = tree.props.children;
+    const buttonContainer = card.props.children[3];
+    const btnDrillMissed = buttonContainer.props.children[0];
+    btnDrillMissed.props.onClick();
+
+    expect(onDrillMissed).toHaveBeenCalledTimes(1);
+    expect(onDrillMissed).toHaveBeenCalledWith([missedWord]);
+  });
+
+  it('omits Drill Missed button when needsReviewCount is 0', () => {
+    const html = renderToStaticMarkup(
+      <SessionSummary
+        reviews={[{ wordId: 'w1', rating: 'good', mode: 'words' }]}
+        mode="words"
+        folderName="All Words"
+        missedWords={[]}
+        onDrillMissed={vi.fn()}
+        onPracticeAll={vi.fn()}
+        onToggleMode={vi.fn()}
+        onNavigateHome={vi.fn()}
+        onNavigateWords={vi.fn()}
+      />
+    );
+
+    expect(html).not.toContain('Drill Missed');
+  });
 });

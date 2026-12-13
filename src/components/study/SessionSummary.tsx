@@ -4,8 +4,9 @@ import {
   RotateCw,
   Languages,
   ArrowRight,
+  Target,
 } from 'lucide-react';
-import { ReviewRating, StudyMode, SessionReviewItem } from '../../types';
+import { ReviewRating, StudyMode, SessionReviewItem, WordWithState } from '../../types';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 
@@ -13,6 +14,8 @@ export interface SessionSummaryProps {
   reviews: SessionReviewItem[];
   mode: StudyMode;
   folderName: string;
+  missedWords?: WordWithState[];
+  onDrillMissed?: (words: WordWithState[]) => void;
   onPracticeAll: () => void;
   onToggleMode: () => void;
   onNavigateHome: () => void;
@@ -58,6 +61,8 @@ export function SessionSummary({
   reviews,
   mode,
   folderName,
+  missedWords,
+  onDrillMissed,
   onPracticeAll,
   onToggleMode,
   onNavigateHome,
@@ -73,6 +78,74 @@ export function SessionSummary({
     needsReviewCount,
     accuracy,
   } = calculateSessionMetrics(reviews);
+
+  const missedList = missedWords ?? [];
+  const showDrillMissed =
+    needsReviewCount > 0 && missedList.length > 0 && typeof onDrillMissed === 'function';
+
+  const actionButtons = [
+    ...(showDrillMissed
+      ? [
+          <Button
+            key="drill-missed"
+            variant="primary"
+            className="w-full sm:w-auto min-h-[48px] sm:min-h-0 gap-2"
+            onClick={() => onDrillMissed?.(missedList)}
+            data-testid="btn-drill-missed"
+          >
+            <Target className="h-4 w-4" />
+            <span>Drill Missed ({missedList.length})</span>
+          </Button>,
+        ]
+      : []),
+    <Button
+      key="practice-all"
+      variant={showDrillMissed ? 'outline' : 'primary'}
+      className="w-full sm:w-auto min-h-[48px] sm:min-h-0 gap-2"
+      onClick={onPracticeAll}
+    >
+      <RotateCw className="h-4 w-4" />
+      <span>
+        {mode === 'sentences' ? 'Practice All Sentences' : 'Practice All Words'}
+      </span>
+    </Button>,
+    <Button
+      key="toggle-mode"
+      variant="outline"
+      className="w-full sm:w-auto min-h-[48px] sm:min-h-0 gap-2"
+      onClick={onToggleMode}
+    >
+      {mode === 'sentences' ? (
+        <>
+          <BookOpen className="h-4 w-4" />
+          <span>Switch to Word Flashcards</span>
+        </>
+      ) : (
+        <>
+          <Languages className="h-4 w-4" />
+          <span>Switch to Sentence Practice</span>
+        </>
+      )}
+    </Button>,
+    <Button
+      key="navigate-home"
+      variant="ghost"
+      className="w-full sm:w-auto min-h-[44px] sm:min-h-0 gap-2 text-muted-foreground"
+      onClick={onNavigateHome}
+    >
+      <span>Home</span>
+      <ArrowRight className="h-4 w-4" />
+    </Button>,
+    <Button
+      key="navigate-words"
+      variant="ghost"
+      className="w-full sm:w-auto min-h-[44px] sm:min-h-0 gap-2 text-muted-foreground"
+      onClick={onNavigateWords}
+    >
+      <BookOpen className="h-4 w-4" />
+      <span>Browse Words</span>
+    </Button>,
+  ];
 
   return (
     <div className="py-10 sm:py-16 flex flex-col items-center justify-center text-center max-w-xl mx-auto w-full px-4">
@@ -159,52 +232,7 @@ export function SessionSummary({
 
         {/* Action Buttons */}
         <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-2.5 pt-2">
-          <Button
-            variant="primary"
-            className="w-full sm:w-auto min-h-[48px] sm:min-h-0 gap-2"
-            onClick={onPracticeAll}
-          >
-            <RotateCw className="h-4 w-4" />
-            <span>
-              {mode === 'sentences' ? 'Practice All Sentences' : 'Practice All Words'}
-            </span>
-          </Button>
-
-          <Button
-            variant="outline"
-            className="w-full sm:w-auto min-h-[48px] sm:min-h-0 gap-2"
-            onClick={onToggleMode}
-          >
-            {mode === 'sentences' ? (
-              <>
-                <BookOpen className="h-4 w-4" />
-                <span>Switch to Word Flashcards</span>
-              </>
-            ) : (
-              <>
-                <Languages className="h-4 w-4" />
-                <span>Switch to Sentence Practice</span>
-              </>
-            )}
-          </Button>
-
-          <Button
-            variant="ghost"
-            className="w-full sm:w-auto min-h-[44px] sm:min-h-0 gap-2 text-muted-foreground"
-            onClick={onNavigateHome}
-          >
-            <span>Home</span>
-            <ArrowRight className="h-4 w-4" />
-          </Button>
-
-          <Button
-            variant="ghost"
-            className="w-full sm:w-auto min-h-[44px] sm:min-h-0 gap-2 text-muted-foreground"
-            onClick={onNavigateWords}
-          >
-            <BookOpen className="h-4 w-4" />
-            <span>Browse Words</span>
-          </Button>
+          {actionButtons}
         </div>
       </Card>
     </div>

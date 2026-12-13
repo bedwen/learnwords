@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { LearningEngine, ReviewHistoryRecord } from '../server/services/learningEngine';
+import { INTERVAL_STEPS_DAYS, previewIntervals } from '../src/learning/learningEngine';
 import { LearningState, ReviewRating } from '../src/types';
 
 describe('LearningEngine', () => {
@@ -214,6 +215,53 @@ describe('LearningEngine', () => {
         expect(linear!.wrong_count).toBe(refState.wrong_count);
         expect(linear!.consecutive_correct).toBe(refState.consecutive_correct);
       }
+    });
+  });
+
+  describe('previewIntervals', () => {
+    it('computes formatted day strings matching LearningEngine.processReview for all steps 0..7', () => {
+      for (let step = 0; step < INTERVAL_STEPS_DAYS.length; step++) {
+        const previews = previewIntervals(step);
+        expect(previews.again).toBe('This session');
+
+        const hardRes = LearningEngine.processReview(getMockState(1, step), [], 'hard', now);
+        const goodRes = LearningEngine.processReview(getMockState(1, step), [], 'good', now);
+        const easyRes = LearningEngine.processReview(getMockState(1, step), [], 'easy', now);
+
+        expect(previews.hard).toBe(`${INTERVAL_STEPS_DAYS[hardRes.interval_step]}d`);
+        expect(previews.good).toBe(`${INTERVAL_STEPS_DAYS[goodRes.interval_step]}d`);
+        expect(previews.easy).toBe(`${INTERVAL_STEPS_DAYS[easyRes.interval_step]}d`);
+      }
+    });
+
+    it('returns regressed day count for Again when canRequeue is false', () => {
+      expect(previewIntervals(0, { canRequeue: false })).toEqual({
+        again: '1d',
+        hard: '1d',
+        good: '3d',
+        easy: '7d',
+      });
+      expect(previewIntervals(4, { canRequeue: false })).toEqual({
+        again: '14d',
+        hard: '30d',
+        good: '60d',
+        easy: '120d',
+      });
+    });
+
+    it('clamps out-of-range interval steps safely', () => {
+      expect(previewIntervals(-2)).toEqual({
+        again: 'This session',
+        hard: '1d',
+        good: '3d',
+        easy: '7d',
+      });
+      expect(previewIntervals(99)).toEqual({
+        again: 'This session',
+        hard: '180d',
+        good: '180d',
+        easy: '180d',
+      });
     });
   });
 });
