@@ -42,7 +42,7 @@ import {
   loadFlashcardDirection,
   saveFlashcardDirection,
 } from '../learning/flashcardDirection';
-import { speakText, stopSpeech } from '../lib/speech';
+import { isSpeechSupported, speakText, stopSpeech } from '../lib/speech';
 import { useToast } from '../context/ToastContext';
 import { useBackButtonHandler } from '../context/BackButtonContext';
 import { Button } from '../components/ui/Button';
@@ -102,6 +102,43 @@ export function Study({ folderId }: StudyProps = {}) {
   const [submitting, setSubmitting] = useState(false);
   // When true, disables CSS transition so the next card resets cleanly
   const [isTransitioning, setIsTransitioning] = useState(false);
+  const [activeSpeechTarget, setActiveSpeechTarget] = useState<
+    'front' | 'back-word' | 'back-sentence' | null
+  >(null);
+  const speechSupported = isSpeechSupported();
+
+  const handleSpeak = useCallback(
+    (target: 'front' | 'back-word' | 'back-sentence', text: string) => {
+      if (!isSpeechSupported()) return;
+      const started = speakText(text, {
+        lang: 'en-US',
+        onStart: () => setActiveSpeechTarget(target),
+        onEnd: () => setActiveSpeechTarget((current) => (current === target ? null : current)),
+        onError: () => {
+          setActiveSpeechTarget((current) => (current === target ? null : current));
+          toast.info('Pronunciation audio is unavailable on this device.');
+        },
+      });
+      if (!started) {
+        setActiveSpeechTarget(null);
+        toast.info('Pronunciation audio is unavailable on this device.');
+      }
+    },
+    [toast]
+  );
+
+  const handleSpeechError = useCallback(
+    (message: string) => {
+      toast.info(message);
+    },
+    [toast]
+  );
+
+  // Stop active pronunciation audio when flipping a card or moving to a different card
+  const currentQueueWordId = queue[0]?.id;
+  useEffect(() => {
+    stopSpeech();
+  }, [isRevealed, currentQueueWordId]);
 
   const handleFlashcardDirectionChange = useCallback((nextDirection: FlashcardDirection) => {
     setFlashcardDirection(nextDirection);
@@ -542,11 +579,11 @@ export function Study({ folderId }: StudyProps = {}) {
       if (!e.ctrlKey && !e.metaKey && !e.altKey && queue.length > 0 && !loading) {
         const lower = e.key.toLowerCase();
         if (lower === 'a') {
-          if (!canSpeakFlashcardWord(flashcardDirection, isRevealed)) {
+          if (!isSpeechSupported() || !canSpeakFlashcardWord(flashcardDirection, isRevealed)) {
             return;
           }
           e.preventDefault();
-          speakText(queue[0].word, { lang: 'en-US' });
+          handleSpeak(isRevealed ? 'back-word' : 'front', queue[0].word);
           return;
         }
         if (lower === 'e') {
@@ -597,6 +634,7 @@ export function Study({ folderId }: StudyProps = {}) {
     submitting,
     handleRating,
     handleUndo,
+    handleSpeak,
     editingWord,
     leaveConfirmOpen,
   ]);
@@ -977,6 +1015,7 @@ export function Study({ folderId }: StudyProps = {}) {
             onSwitchToFlashcards={toggleMode}
             onRefreshQueue={() => fetchQueue(false)}
             onEditWord={(word) => setEditingWord(word)}
+            onSpeechError={handleSpeechError}
             restoreRevealedKey={sentenceRestoreKey}
             restoredAttempt={restoredSentenceAttempt}
           />
@@ -1129,19 +1168,27 @@ export function Study({ folderId }: StudyProps = {}) {
                             {currentWord.part_of_speech}
                           </span>
                         )}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            speakText(currentWord.word, { lang: 'en-US' });
-                          }}
-                          aria-label="Pronounce word"
-                          title="Pronounce word (A)"
-                          data-testid="btn-speak-front"
-                          className="mt-3 inline-flex items-center justify-center h-11 w-11 md:h-9 md:w-9 rounded-full text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors cursor-pointer touch-manipulation"
-                        >
-                          <Volume2 className="h-4 w-4" />
-                        </button>
+                        {speechSupported && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleSpeak('front', currentWord.word);
+                            }}
+                            aria-label="Pronounce word"
+                            aria-pressed={activeSpeechTarget === 'front'}
+                            data-speaking={activeSpeechTarget === 'front' ? 'true' : 'false'}
+                            title="Pronounce word (A)"
+                            data-testid="btn-speak-front"
+                            className={`mt-3 inline-flex items-center justify-center h-11 w-11 md:h-9 md:w-9 rounded-full transition-colors cursor-pointer touch-manipulation ${
+                              activeSpeechTarget === 'front'
+                                ? 'bg-accent text-primary ring-1 ring-inset ring-primary/40'
+                                : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70'
+                            }`}
+                          >
+                            <Volume2 className="h-4 w-4" />
+                          </button>
+                        )}
                       </>
                     )}
                   </div>
@@ -1187,16 +1234,24 @@ export function Study({ folderId }: StudyProps = {}) {
                           Re-drill
                         </span>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => speakText(currentWord.word, { lang: 'en-US' })}
-                        aria-label="Pronounce word"
-                        title="Pronounce word (A)"
-                        data-testid="btn-speak-back-word"
-                        className="inline-flex items-center justify-center h-11 w-11 md:h-8 md:w-8 -my-2 md:my-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors cursor-pointer touch-manipulation"
-                      >
-                        <Volume2 className="h-4 w-4" />
-                      </button>
+                      {speechSupported && (
+                        <button
+                          type="button"
+                          onClick={() => handleSpeak('back-word', currentWord.word)}
+                          aria-label="Pronounce word"
+                          aria-pressed={activeSpeechTarget === 'back-word'}
+                          data-speaking={activeSpeechTarget === 'back-word' ? 'true' : 'false'}
+                          title="Pronounce word (A)"
+                          data-testid="btn-speak-back-word"
+                          className={`inline-flex items-center justify-center h-11 w-11 md:h-8 md:w-8 -my-2 md:my-0 rounded-lg transition-colors cursor-pointer touch-manipulation ${
+                            activeSpeechTarget === 'back-word'
+                              ? 'bg-accent text-primary ring-1 ring-inset ring-primary/40'
+                              : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70'
+                          }`}
+                        >
+                          <Volume2 className="h-4 w-4" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setIsRevealed(false)}
@@ -1261,18 +1316,26 @@ export function Study({ folderId }: StudyProps = {}) {
                               <p className="font-serif italic text-sm sm:text-base text-foreground leading-relaxed select-text">
                                 &ldquo;{currentWord.example_sentence}&rdquo;
                               </p>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  speakText(currentWord.example_sentence || '', { lang: 'en-US' })
-                                }
-                                aria-label="Pronounce example sentence"
-                                title="Pronounce example sentence"
-                                data-testid="btn-speak-back-sentence"
-                                className="inline-flex items-center justify-center h-11 w-11 md:h-7 md:w-7 -mr-2 -mt-2 md:mr-0 md:mt-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors shrink-0 cursor-pointer touch-manipulation"
-                              >
-                                <Volume2 className="h-3.5 w-3.5" />
-                              </button>
+                              {speechSupported && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleSpeak('back-sentence', currentWord.example_sentence || '')
+                                  }
+                                  aria-label="Pronounce example sentence"
+                                  aria-pressed={activeSpeechTarget === 'back-sentence'}
+                                  data-speaking={activeSpeechTarget === 'back-sentence' ? 'true' : 'false'}
+                                  title="Pronounce example sentence"
+                                  data-testid="btn-speak-back-sentence"
+                                  className={`inline-flex items-center justify-center h-11 w-11 md:h-7 md:w-7 -mr-2 -mt-2 md:mr-0 md:mt-0 rounded-lg transition-colors shrink-0 cursor-pointer touch-manipulation ${
+                                    activeSpeechTarget === 'back-sentence'
+                                      ? 'bg-accent text-primary ring-1 ring-inset ring-primary/40'
+                                      : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70'
+                                  }`}
+                                >
+                                  <Volume2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
                             </div>
                           )}
                           {currentWord.example_translation && (

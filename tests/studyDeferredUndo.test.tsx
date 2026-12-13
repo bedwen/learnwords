@@ -279,32 +279,64 @@ describe('Deferred undo, word patching, and compact controls', () => {
   });
 
   it('renders speaker controls for prompt and reference sentences in SentencePracticeView', () => {
-    const w1 = makeWord('w1', 'ephemeral');
+    const originalWindow = globalThis.window;
+    const originalUtterance = (globalThis as any).SpeechSynthesisUtterance;
+    Object.defineProperty(globalThis, 'window', {
+      value: {
+        speechSynthesis: {
+          speak: vi.fn(),
+          cancel: vi.fn(),
+          getVoices: () => [],
+        },
+      },
+      writable: true,
+      configurable: true,
+    });
+    (globalThis as any).SpeechSynthesisUtterance = class {};
 
-    const unrevealedHtml = renderToStaticMarkup(
-      React.createElement(SentencePracticeView, {
-        queue: [w1],
-        folders: [],
-        onReview: vi.fn(),
-        onSwitchToFlashcards: vi.fn(),
-        onRefreshQueue: vi.fn(),
-      })
-    );
-    expect(unrevealedHtml).toContain('btn-speak-prompt');
-    expect(unrevealedHtml).not.toContain('btn-speak-reference');
+    try {
+      const w1 = makeWord('w1', 'ephemeral');
 
-    const revealedHtml = renderToStaticMarkup(
-      React.createElement(SentencePracticeView, {
-        queue: [w1],
-        folders: [],
-        onReview: vi.fn(),
-        onSwitchToFlashcards: vi.fn(),
-        onRefreshQueue: vi.fn(),
-        defaultRevealed: true,
-      })
-    );
-    expect(revealedHtml).toContain('btn-speak-prompt');
-    expect(revealedHtml).toContain('btn-speak-reference');
+      const unrevealedHtml = renderToStaticMarkup(
+        React.createElement(SentencePracticeView, {
+          queue: [w1],
+          folders: [],
+          onReview: vi.fn(),
+          onSwitchToFlashcards: vi.fn(),
+          onRefreshQueue: vi.fn(),
+        })
+      );
+      expect(unrevealedHtml).toContain('btn-speak-prompt');
+      expect(unrevealedHtml).not.toContain('btn-speak-reference');
+
+      const revealedHtml = renderToStaticMarkup(
+        React.createElement(SentencePracticeView, {
+          queue: [w1],
+          folders: [],
+          onReview: vi.fn(),
+          onSwitchToFlashcards: vi.fn(),
+          onRefreshQueue: vi.fn(),
+          defaultRevealed: true,
+        })
+      );
+      expect(revealedHtml).toContain('btn-speak-prompt');
+      expect(revealedHtml).toContain('btn-speak-reference');
+    } finally {
+      if (originalWindow === undefined) {
+        delete (globalThis as any).window;
+      } else {
+        Object.defineProperty(globalThis, 'window', {
+          value: originalWindow,
+          writable: true,
+          configurable: true,
+        });
+      }
+      if (originalUtterance === undefined) {
+        delete (globalThis as any).SpeechSynthesisUtterance;
+      } else {
+        (globalThis as any).SpeechSynthesisUtterance = originalUtterance;
+      }
+    }
   });
 
   it('snapshots sentence attempt on PendingReview and restores typed input and target status on undo', () => {

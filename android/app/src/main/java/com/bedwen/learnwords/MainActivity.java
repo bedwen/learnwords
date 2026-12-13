@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
         SplashScreen.installSplashScreen(this);
         registerPlugin(LocalFileExportPlugin.class);
         registerPlugin(NativeThemePlugin.class);
+        registerPlugin(NativeSpeechPlugin.class);
         super.onCreate(savedInstanceState);
         NativeThemePlugin.applySavedWindowBackground(this);
     }

@@ -14,7 +14,7 @@ import {
   StudySessionKind,
 } from '../../types';
 import { isMobileApp } from '../../platform';
-import { speakText, stopSpeech } from '../../lib/speech';
+import { isSpeechSupported, speakText, stopSpeech } from '../../lib/speech';
 import { diffSentenceWords, containsTargetWord } from '../../learning/sentenceDiff';
 import {
   buildSentenceHints,
@@ -64,6 +64,7 @@ export interface SentenceKeyContext {
   canShowMoreHints: boolean;
   isPracticeMode?: boolean;
   shortcutsDisabled?: boolean;
+  speechSupported?: boolean;
 }
 
 export type SentenceKeyAction =
@@ -120,7 +121,7 @@ export function resolveSentenceKeyAction(
     return { type: 'hint', preventDefault: true };
   }
 
-  if (lowerKey === 'a') {
+  if (lowerKey === 'a' && ctx.speechSupported !== false) {
     return { type: 'speak', preventDefault: true };
   }
 
@@ -153,6 +154,7 @@ interface SentencePracticeViewProps {
   onSwitchToFlashcards: () => void;
   onRefreshQueue: () => void;
   onEditWord?: (word: WordWithState) => void;
+  onSpeechError?: (message: string) => void;
   defaultRevealed?: boolean;
   restoreRevealedKey?: number;
   restoredAttempt?: SentenceAttemptSnapshot | null;
@@ -169,6 +171,7 @@ export function SentencePracticeView({
   onSwitchToFlashcards,
   onRefreshQueue,
   onEditWord,
+  onSpeechError,
   defaultRevealed = false,
   restoreRevealedKey = 0,
   restoredAttempt = null,
@@ -201,7 +204,29 @@ export function SentencePracticeView({
     hasInitialRestoredAttempt && restoredAttempt ? restoredAttempt.hintLevel : 0
   );
   const [submitting, setSubmitting] = useState(false);
+  const [activeSpeechTarget, setActiveSpeechTarget] = useState<'prompt' | 'reference' | null>(null);
+  const speechSupported = isSpeechSupported();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const handleSpeak = useCallback(
+    (target: 'prompt' | 'reference', text: string, lang: string | null) => {
+      if (!isSpeechSupported()) return;
+      const started = speakText(text, {
+        lang,
+        onStart: () => setActiveSpeechTarget(target),
+        onEnd: () => setActiveSpeechTarget((current) => (current === target ? null : current)),
+        onError: () => {
+          setActiveSpeechTarget((current) => (current === target ? null : current));
+          onSpeechError?.('Pronunciation audio is unavailable on this device.');
+        },
+      });
+      if (!started) {
+        setActiveSpeechTarget(null);
+        onSpeechError?.('Pronunciation audio is unavailable on this device.');
+      }
+    },
+    [onSpeechError]
+  );
   const lastRestoreKeyRef = useRef(
     hasInitialRestoredAttempt ? restoreRevealedKey - 1 : restoreRevealedKey
   );
@@ -304,6 +329,7 @@ export function SentencePracticeView({
         canShowMoreHints: hintLevel < hintSteps.length,
         isPracticeMode: isReDrill || sessionKind === 'practice',
         shortcutsDisabled,
+        speechSupported: isSpeechSupported(),
       });
 
       if (!action) return;
@@ -329,11 +355,11 @@ export function SentencePracticeView({
 
       if (action.type === 'speak' && currentWord) {
         if (direction === 'sentence_to_translation' && currentWord.example_sentence) {
-          speakText(currentWord.example_sentence, { lang: 'en-US' });
+          handleSpeak('prompt', currentWord.example_sentence, 'en-US');
         } else if (isRevealed && currentWord.example_sentence) {
-          speakText(currentWord.example_sentence, { lang: 'en-US' });
+          handleSpeak('reference', currentWord.example_sentence, 'en-US');
         } else if (currentWord.example_translation) {
-          speakText(currentWord.example_translation, { lang: null });
+          handleSpeak('prompt', currentWord.example_translation, null);
         }
         return;
       }
@@ -351,6 +377,7 @@ export function SentencePracticeView({
     queue.length,
     handleRatingSubmit,
     handleShowHint,
+    handleSpeak,
     currentWord,
     direction,
     hintLevel,
@@ -542,18 +569,26 @@ export function SentencePracticeView({
             <p className="font-serif text-xl sm:text-2xl text-foreground leading-relaxed select-text">
               &ldquo;{promptSentence}&rdquo;
             </p>
-            {promptSentence && (
+            {speechSupported && promptSentence && (
               <button
                 type="button"
                 onClick={() =>
-                  speakText(promptSentence, {
-                    lang: direction === 'sentence_to_translation' ? 'en-US' : null,
-                  })
+                  handleSpeak(
+                    'prompt',
+                    promptSentence,
+                    direction === 'sentence_to_translation' ? 'en-US' : null
+                  )
                 }
                 aria-label="Pronounce prompt sentence"
+                aria-pressed={activeSpeechTarget === 'prompt'}
+                data-speaking={activeSpeechTarget === 'prompt' ? 'true' : 'false'}
                 title="Pronounce sentence (A)"
                 data-testid="btn-speak-prompt"
-                className="inline-flex items-center justify-center h-11 w-11 md:h-8 md:w-8 -mr-2 -mt-1 md:mr-0 md:mt-0.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors shrink-0 cursor-pointer touch-manipulation"
+                className={`inline-flex items-center justify-center h-11 w-11 md:h-8 md:w-8 -mr-2 -mt-1 md:mr-0 md:mt-0.5 rounded-lg transition-colors shrink-0 cursor-pointer touch-manipulation ${
+                  activeSpeechTarget === 'prompt'
+                    ? 'bg-accent text-primary ring-1 ring-inset ring-primary/40'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70'
+                }`}
               >
                 <Volume2 className="h-4 w-4" />
               </button>
@@ -618,18 +653,26 @@ export function SentencePracticeView({
                     <Check className="h-3.5 w-3.5" />
                     <span>Reference</span>
                   </div>
-                  {referenceAnswer && (
+                  {speechSupported && referenceAnswer && (
                     <button
                       type="button"
                       onClick={() =>
-                        speakText(referenceAnswer, {
-                          lang: direction === 'translation_to_sentence' ? 'en-US' : null,
-                        })
+                        handleSpeak(
+                          'reference',
+                          referenceAnswer,
+                          direction === 'translation_to_sentence' ? 'en-US' : null
+                        )
                       }
                       aria-label="Pronounce reference sentence"
+                      aria-pressed={activeSpeechTarget === 'reference'}
+                      data-speaking={activeSpeechTarget === 'reference' ? 'true' : 'false'}
                       title="Pronounce reference"
                       data-testid="btn-speak-reference"
-                      className="inline-flex items-center justify-center h-11 w-11 md:h-7 md:w-7 -mr-2 -my-2 md:mr-0 md:my-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors shrink-0 cursor-pointer touch-manipulation"
+                      className={`inline-flex items-center justify-center h-11 w-11 md:h-7 md:w-7 -mr-2 -my-2 md:mr-0 md:my-0 rounded-lg transition-colors shrink-0 cursor-pointer touch-manipulation ${
+                        activeSpeechTarget === 'reference'
+                          ? 'bg-accent text-primary ring-1 ring-inset ring-primary/40'
+                          : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70'
+                      }`}
                     >
                       <Volume2 className="h-3.5 w-3.5" />
                     </button>
