@@ -3,6 +3,7 @@ import { ReviewRating, SessionReviewItem, StudyMode, WordWithState } from '../ty
 export const MAX_REDRILL_RETRIES = 2;
 export const REQUEUE_MIN_OFFSET = 2;
 export const REQUEUE_MAX_OFFSET = 3;
+export const UNDO_WINDOW_MS = 5000;
 
 export interface StudySessionState {
   queue: WordWithState[];
@@ -11,9 +12,42 @@ export interface StudySessionState {
   missedWords: WordWithState[];
 }
 
+export interface PendingReview {
+  wordId: string;
+  wordText: string;
+  rating: ReviewRating;
+  mode: StudyMode;
+  shouldSubmitReview: boolean;
+  previousState: StudySessionState;
+}
+
 export interface StudyRatingTransition extends StudySessionState {
   shouldSubmitReview: boolean;
   wasRequeued: boolean;
+}
+
+/**
+ * Patches an edited word in place across `queue` and `missedWords` without
+ * resetting queue order, session progress, or in-session `learning_state`.
+ */
+export function patchWordInSession(
+  state: StudySessionState,
+  updatedWord: WordWithState
+): StudySessionState {
+  const mergeWord = (existing: WordWithState): WordWithState =>
+    existing.id === updatedWord.id
+      ? {
+          ...existing,
+          ...updatedWord,
+          learning_state: existing.learning_state,
+        }
+      : existing;
+
+  return {
+    ...state,
+    queue: state.queue.map(mergeWord),
+    missedWords: state.missedWords.map(mergeWord),
+  };
 }
 
 export function isReDrillCard(

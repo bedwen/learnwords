@@ -9,9 +9,21 @@ import {
   BookOpen,
   ChevronDown,
   Languages,
+  Volume2,
+  Undo2,
+  Pencil,
 } from 'lucide-react';
-import { WordWithState, ReviewRating, Folder, FolderListResponse, StudyMode, SessionReviewItem } from '../types';
+import {
+  WordWithState,
+  ReviewRating,
+  Folder,
+  FolderListResponse,
+  StudyMode,
+  SessionReviewItem,
+  UpdateWordDto,
+} from '../types';
 import { getStudyQueue, submitReview } from '../api/study';
+import { updateWord } from '../api/words';
 import { getFolders } from '../api/folders';
 import { getCached, setCached } from '../api/cache';
 import {
@@ -19,14 +31,21 @@ import {
   canRequeueCard,
   countActiveReDrills,
   isReDrillCard,
+  patchWordInSession,
+  PendingReview,
+  UNDO_WINDOW_MS,
 } from '../learning/studySession';
+import { speakText, stopSpeech } from '../lib/speech';
 import { useToast } from '../context/ToastContext';
 import { useBackButtonHandler } from '../context/BackButtonContext';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { Modal } from '../components/ui/Modal';
+import { WordForm } from '../components/words/WordForm';
 import { SentencePracticeView } from '../components/study/SentencePracticeView';
 import { SessionSummary } from '../components/study/SessionSummary';
 import { SrsRatingBar } from '../components/study/SrsRatingBar';
+import { StudyUndoBar } from '../components/study/StudyUndoBar';
 
 interface StudyProps {
   folderId?: string;
@@ -48,6 +67,15 @@ export function Study({ folderId }: StudyProps = {}) {
   const [submitting, setSubmitting] = useState(false);
   // When true, disables CSS transition so the next card resets cleanly
   const [isTransitioning, setIsTransitioning] = useState(false);
+
+  // Single-step 5-second deferred-commit undo buffer
+  const [pendingReview, setPendingReview] = useState<PendingReview | null>(null);
+  const pendingReviewRef = useRef<PendingReview | null>(null);
+  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [sentenceRestoreKey, setSentenceRestoreKey] = useState(0);
+
+  // In-session word editing modal
+  const [editingWord, setEditingWord] = useState<WordWithState | null>(null);
 
   // Folder filtering
   const [activeFolderId, setActiveFolderId] = useState<string | undefined>(
@@ -87,10 +115,50 @@ export function Study({ folderId }: StudyProps = {}) {
 
   useBackButtonHandler(folderSwitcherOpen, () => setFolderSwitcherOpen(false));
 
+  const flushPendingReview = useCallback(async () => {
+    if (undoTimerRef.current !== null) {
+      clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+
+    const pending = pendingReviewRef.current;
+    if (!pending) return;
+
+    pendingReviewRef.current = null;
+    setPendingReview(null);
+
+    if (!pending.shouldSubmitReview) return;
+
+    try {
+      await submitReview(pending.wordId, pending.rating, pending.mode);
+    } catch (err) {
+      console.error('Failed to submit review:', err);
+      toast.error('Failed to submit review. Please try again.');
+    }
+  }, [toast]);
+
+  // Flush any buffered review and stop speech on unmount or tab close
+  useEffect(() => {
+    const handlePageLeave = () => {
+      stopSpeech();
+      void flushPendingReview();
+    };
+    window.addEventListener('pagehide', handlePageLeave);
+    window.addEventListener('beforeunload', handlePageLeave);
+    return () => {
+      window.removeEventListener('pagehide', handlePageLeave);
+      window.removeEventListener('beforeunload', handlePageLeave);
+      stopSpeech();
+      void flushPendingReview();
+    };
+  }, [flushPendingReview]);
+
   // Study mode: 'words' (default) or 'sentences'
   const currentMode: StudyMode = searchParams.get('mode') === 'sentences' ? 'sentences' : 'words';
 
   const toggleMode = () => {
+    stopSpeech();
+    void flushPendingReview();
     setSessionReviews([]);
     setReDrillCounts({});
     setMissedWords([]);
@@ -109,6 +177,7 @@ export function Study({ folderId }: StudyProps = {}) {
 
   const fetchQueue = useCallback(
     async (practiceAll = false) => {
+      await flushPendingReview();
       setLoading(true);
       if (practiceAll) {
         setSessionReviews([]);
@@ -126,17 +195,22 @@ export function Study({ folderId }: StudyProps = {}) {
         setLoading(false);
       }
     },
-    [activeFolderId, currentMode]
+    [activeFolderId, currentMode, flushPendingReview]
   );
 
-  const handleDrillMissed = useCallback((words: WordWithState[]) => {
-    if (words.length === 0) return;
-    setSessionReviews([]);
-    setReDrillCounts({});
-    setMissedWords([]);
-    setIsRevealed(false);
-    setQueue(words);
-  }, []);
+  const handleDrillMissed = useCallback(
+    (words: WordWithState[]) => {
+      if (words.length === 0) return;
+      stopSpeech();
+      void flushPendingReview();
+      setSessionReviews([]);
+      setReDrillCounts({});
+      setMissedWords([]);
+      setIsRevealed(false);
+      setQueue(words);
+    },
+    [flushPendingReview]
+  );
 
   useEffect(() => {
     fetchQueue(false);
@@ -161,22 +235,21 @@ export function Study({ folderId }: StudyProps = {}) {
       if (queue.length === 0 || submitting) return;
 
       setSubmitting(true);
-      const currentWord = queue[0];
-      const previousQueue = queue;
-      const previousSessionReviews = sessionReviews;
-      const previousReDrillCounts = reDrillCounts;
-      const previousMissedWords = missedWords;
+      stopSpeech();
 
-      const transition = applyStudyRating(
-        {
-          queue,
-          sessionReviews,
-          reDrillCounts,
-          missedWords,
-        },
-        rating,
-        currentMode
-      );
+      if (pendingReviewRef.current) {
+        void flushPendingReview();
+      }
+
+      const currentWord = queue[0];
+      const previousState = {
+        queue,
+        sessionReviews,
+        reDrillCounts,
+        missedWords,
+      };
+
+      const transition = applyStudyRating(previousState, rating, currentMode);
 
       setIsTransitioning(true);
       setIsRevealed(false);
@@ -191,38 +264,143 @@ export function Study({ folderId }: StudyProps = {}) {
         });
       });
 
-      try {
-        if (transition.shouldSubmitReview) {
-          await submitReview(currentWord.id, rating, currentMode);
-        }
-      } catch (err) {
-        console.error('Failed to submit review:', err);
-        setQueue(previousQueue);
-        setSessionReviews(previousSessionReviews);
-        setReDrillCounts(previousReDrillCounts);
-        setMissedWords(previousMissedWords);
-        toast.error('Failed to submit review. Please try again.');
-      } finally {
-        setSubmitting(false);
-      }
+      const nextPending: PendingReview = {
+        wordId: currentWord.id,
+        wordText: currentWord.word,
+        rating,
+        mode: currentMode,
+        shouldSubmitReview: transition.shouldSubmitReview,
+        previousState,
+      };
+
+      pendingReviewRef.current = nextPending;
+      setPendingReview(nextPending);
+
+      undoTimerRef.current = setTimeout(() => {
+        void flushPendingReview();
+      }, UNDO_WINDOW_MS);
+
+      setSubmitting(false);
     },
-    [queue, sessionReviews, reDrillCounts, missedWords, submitting, toast, currentMode]
+    [queue, sessionReviews, reDrillCounts, missedWords, submitting, currentMode, flushPendingReview]
+  );
+
+  const handleUndo = useCallback(() => {
+    const pending = pendingReviewRef.current;
+    if (!pending) return;
+
+    stopSpeech();
+    if (undoTimerRef.current !== null) {
+      clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+
+    pendingReviewRef.current = null;
+    setPendingReview(null);
+
+    setIsTransitioning(true);
+    setQueue(pending.previousState.queue);
+    setSessionReviews(pending.previousState.sessionReviews);
+    setReDrillCounts(pending.previousState.reDrillCounts);
+    setMissedWords(pending.previousState.missedWords);
+    setIsRevealed(true);
+    if (pending.mode === 'sentences') {
+      setSentenceRestoreKey((k) => k + 1);
+    }
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        setIsTransitioning(false);
+      });
+    });
+  }, []);
+
+  const handleSaveWordEdit = useCallback(
+    async (data: UpdateWordDto) => {
+      if (!editingWord) return;
+      const updated = await updateWord(editingWord.id, data);
+      setQueue((prev) =>
+        patchWordInSession(
+          { queue: prev, sessionReviews: [], reDrillCounts: {}, missedWords: [] },
+          updated
+        ).queue
+      );
+      setMissedWords((prev) =>
+        patchWordInSession(
+          { queue: [], sessionReviews: [], reDrillCounts: {}, missedWords: prev },
+          updated
+        ).missedWords
+      );
+      if (pendingReviewRef.current) {
+        const patchedPending: PendingReview = {
+          ...pendingReviewRef.current,
+          wordText:
+            pendingReviewRef.current.wordId === updated.id
+              ? updated.word
+              : pendingReviewRef.current.wordText,
+          previousState: patchWordInSession(pendingReviewRef.current.previousState, updated),
+        };
+        pendingReviewRef.current = patchedPending;
+        setPendingReview(patchedPending);
+      }
+      setEditingWord(null);
+      toast.success('Word updated');
+    },
+    [editingWord, toast]
   );
 
   useEffect(() => {
-    if (currentMode !== 'words') return;
-
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (editingWord) return;
+
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName ?? '';
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || target?.isContentEditable) return;
 
-      if (e.code === 'Space' || (e.key === 'Enter' && !['BUTTON', 'A'].includes(tag))) {
+      // Ctrl+Z / Cmd+Z undo across both flashcards and sentence modes
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.shiftKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === 'z'
+      ) {
+        if (pendingReviewRef.current) {
+          e.preventDefault();
+          handleUndo();
+        }
+        return;
+      }
+
+      if (currentMode !== 'words') return;
+
+      if (e.code === 'Space' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (queue.length > 0 && !loading && !submitting) {
+          e.preventDefault();
+          setIsRevealed((prev) => !prev);
+        }
+        return;
+      }
+
+      if (e.key === 'Enter' && !['BUTTON', 'A'].includes(tag)) {
         if (!isRevealed && queue.length > 0 && !loading && !submitting) {
           e.preventDefault();
           setIsRevealed(true);
         }
         return;
+      }
+
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && queue.length > 0 && !loading) {
+        const lower = e.key.toLowerCase();
+        if (lower === 'a') {
+          e.preventDefault();
+          speakText(queue[0].word, { lang: 'en-US' });
+          return;
+        }
+        if (lower === 'e') {
+          e.preventDefault();
+          setEditingWord(queue[0]);
+          return;
+        }
       }
 
       if (isRevealed && !submitting && queue.length > 0) {
@@ -245,7 +423,7 @@ export function Study({ folderId }: StudyProps = {}) {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentMode, isRevealed, queue.length, loading, submitting, handleRating]);
+  }, [currentMode, isRevealed, queue, loading, submitting, handleRating, handleUndo, editingWord]);
 
   const getWordFolderLabels = (word: WordWithState): string => {
     if (!word.folderIds || word.folderIds.length === 0) {
@@ -263,6 +441,8 @@ export function Study({ folderId }: StudyProps = {}) {
   };
 
   const handleFolderSwitch = (fId: string | undefined) => {
+    stopSpeech();
+    void flushPendingReview();
     setActiveFolderId(fId);
     setSessionReviews([]);
     setReDrillCounts({});
@@ -333,6 +513,15 @@ export function Study({ folderId }: StudyProps = {}) {
       return (
         <div className="min-h-[100dvh] md:min-h-0 flex flex-col">
           <MobileExitBar />
+          {pendingReview && (
+            <div className="w-full max-w-[560px] mx-auto px-4 pt-3 md:px-0">
+              <StudyUndoBar
+                word={pendingReview.wordText}
+                rating={pendingReview.rating}
+                onUndo={handleUndo}
+              />
+            </div>
+          )}
           <SessionSummary
             reviews={sessionReviews}
             mode={currentMode}
@@ -619,6 +808,16 @@ export function Study({ folderId }: StudyProps = {}) {
             onReview={handleRating}
             onSwitchToFlashcards={toggleMode}
             onRefreshQueue={() => fetchQueue(false)}
+            restoreRevealedKey={sentenceRestoreKey}
+            undoBar={
+              pendingReview ? (
+                <StudyUndoBar
+                  word={pendingReview.wordText}
+                  rating={pendingReview.rating}
+                  onUndo={handleUndo}
+                />
+              ) : null
+            }
           />
         </div>
       ) : (
@@ -680,6 +879,19 @@ export function Study({ folderId }: StudyProps = {}) {
                         {currentWord.part_of_speech}
                       </span>
                     )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        speakText(currentWord.word, { lang: 'en-US' });
+                      }}
+                      aria-label="Pronounce word"
+                      title="Pronounce word (A)"
+                      data-testid="btn-speak-front"
+                      className="mt-3 inline-flex items-center justify-center h-11 w-11 md:h-9 md:w-9 rounded-full text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors cursor-pointer touch-manipulation"
+                    >
+                      <Volume2 className="h-4 w-4" />
+                    </button>
                   </div>
 
                   {/* Subtle Tap Cue */}
@@ -690,11 +902,11 @@ export function Study({ folderId }: StudyProps = {}) {
 
                 {/* BACK FACE — Clean Editorial Meaning & Context */}
                 <div
-                  className="absolute inset-0 [-webkit-backface-visibility:hidden] [backface-visibility:hidden] [transform:rotateY(180deg)] bg-card rounded-2xl border border-border px-6 py-5 sm:px-10 sm:py-8 flex flex-col items-center text-center overflow-hidden"
+                  className="absolute inset-0 [-webkit-backface-visibility:hidden] [backface-visibility:hidden] [transform:rotateY(180deg)] bg-card rounded-2xl border border-border px-5 py-5 sm:px-10 sm:py-8 flex flex-col items-center text-center overflow-hidden"
                   style={{ pointerEvents: isRevealed ? 'auto' : 'none' }}
                 >
                   {/* Word Header */}
-                  <div className="w-full flex items-baseline justify-between border-b border-border pb-3 mb-4 shrink-0 gap-3">
+                  <div className="w-full flex items-center justify-between border-b border-border pb-3 mb-4 shrink-0 gap-2">
                     <div className="flex items-baseline gap-2 min-w-0">
                       <span className="font-serif text-lg sm:text-xl font-medium text-foreground truncate select-text">
                         {currentWord.word}
@@ -705,16 +917,46 @@ export function Study({ folderId }: StudyProps = {}) {
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-2.5 shrink-0">
+                    <div className="flex items-center gap-0 md:gap-1 shrink-0">
                       {isCurrentReDrill && (
                         <span
-                          className="text-xs font-medium text-recall-again tracking-tight"
+                          className="text-xs font-medium text-recall-again tracking-tight mr-1"
                           data-testid="redrill-tag"
                         >
                           Re-drill
                         </span>
                       )}
-                      <span className="text-xs text-muted-foreground">
+                      <button
+                        type="button"
+                        onClick={() => speakText(currentWord.word, { lang: 'en-US' })}
+                        aria-label="Pronounce word"
+                        title="Pronounce word (A)"
+                        data-testid="btn-speak-back-word"
+                        className="inline-flex items-center justify-center h-11 w-11 md:h-8 md:w-8 -my-2 md:my-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors cursor-pointer touch-manipulation"
+                      >
+                        <Volume2 className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsRevealed(false)}
+                        aria-label="Flip card to front"
+                        title="Flip to front (Space)"
+                        data-testid="btn-flip-back"
+                        className="inline-flex items-center justify-center h-11 w-11 md:h-8 md:w-8 -my-2 md:my-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors cursor-pointer touch-manipulation"
+                      >
+                        <Undo2 className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingWord(currentWord)}
+                        aria-label="Edit word"
+                        title="Edit word (E)"
+                        data-testid="btn-edit-word"
+                        className="inline-flex items-center justify-center h-11 w-11 md:h-8 md:w-8 -my-2 md:my-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors cursor-pointer touch-manipulation"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <span className="ml-1 text-xs font-medium text-muted-foreground">
                         {currentWord.level}
                       </span>
                     </div>
@@ -731,9 +973,23 @@ export function Study({ folderId }: StudyProps = {}) {
                     {(currentWord.example_sentence || currentWord.example_translation) && (
                       <div className="border-l-2 border-primary/35 pl-4 py-0.5 space-y-1.5">
                         {currentWord.example_sentence && (
-                          <p className="font-serif italic text-sm sm:text-base text-foreground leading-relaxed select-text">
-                            &ldquo;{currentWord.example_sentence}&rdquo;
-                          </p>
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="font-serif italic text-sm sm:text-base text-foreground leading-relaxed select-text">
+                              &ldquo;{currentWord.example_sentence}&rdquo;
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                speakText(currentWord.example_sentence || '', { lang: 'en-US' })
+                              }
+                              aria-label="Pronounce example sentence"
+                              title="Pronounce example sentence"
+                              data-testid="btn-speak-back-sentence"
+                              className="inline-flex items-center justify-center h-11 w-11 md:h-7 md:w-7 -mr-2 -mt-2 md:mr-0 md:mt-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors shrink-0 cursor-pointer touch-manipulation"
+                            >
+                              <Volume2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         )}
                         {currentWord.example_translation && (
                           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed select-text">
@@ -756,7 +1012,14 @@ export function Study({ folderId }: StudyProps = {}) {
           </div>
 
           {/* Bottom Thumb-Zone Action Dock */}
-          <div className="w-full shrink-0 pt-3 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] md:pt-5 md:pb-2">
+          <div className="w-full shrink-0 pt-2 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] md:pt-4 md:pb-2 flex flex-col gap-2.5">
+            {pendingReview && (
+              <StudyUndoBar
+                word={pendingReview.wordText}
+                rating={pendingReview.rating}
+                onUndo={handleUndo}
+              />
+            )}
             {!isRevealed ? (
               <div className="flex flex-col items-center gap-2.5">
                 <Button
@@ -782,6 +1045,22 @@ export function Study({ folderId }: StudyProps = {}) {
           </div>
         </div>
       )}
+
+      {/* In-Session Word Edit Modal */}
+      <Modal
+        isOpen={Boolean(editingWord)}
+        onClose={() => setEditingWord(null)}
+        title="Edit Word"
+      >
+        {editingWord && (
+          <WordForm
+            key={editingWord.id}
+            initialData={editingWord}
+            onSubmit={handleSaveWordEdit}
+            onCancel={() => setEditingWord(null)}
+          />
+        )}
+      </Modal>
     </div>
   );
 }
