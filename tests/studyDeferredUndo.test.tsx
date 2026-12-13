@@ -56,7 +56,7 @@ describe('Deferred undo, word patching, and compact controls', () => {
     const w1 = makeWord('w1', 'ephemral', 2);
     const w2 = makeWord('w2', 'lucid', 1);
 
-    // Rate w1 as Again so it is re-queued with regressed interval_step (1) and tracked in missedWords
+    // Rate w1 as Again so it is re-queued with reset interval_step (0) and tracked in missedWords
     const afterAgain = applyStudyRating(
       {
         queue: [w1, w2],
@@ -86,8 +86,8 @@ describe('Deferred undo, word patching, and compact controls', () => {
     expect(patched.queue.map((w) => w.id)).toEqual(['w2', 'w1']);
     expect(patched.queue[1].word).toBe('ephemeral');
     expect(patched.queue[1].meaning).toBe('lasting for a very short time');
-    // Preserves in-session regressed interval_step (1) rather than clobbering it
-    expect(patched.queue[1].learning_state.interval_step).toBe(1);
+    // Preserves in-session reset interval_step (0) rather than clobbering it
+    expect(patched.queue[1].learning_state.interval_step).toBe(0);
 
     // Also patches missedWords
     expect(patched.missedWords).toHaveLength(1);

@@ -743,7 +743,8 @@ export function SentencePracticeView({
             {/* SRS Self-Assessment Buttons */}
             <SrsRatingBar
               intervalStep={sentenceIntervalStep}
-              canRequeue={canRequeue}
+              canRequeue={canRequeue && queue.length > 1}
+              isFinalCard={queue.length === 1}
               isReDrill={isReDrill}
               sessionKind={sessionKind}
               disabled={submitting}

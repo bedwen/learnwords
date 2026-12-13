@@ -729,7 +729,7 @@ export function Study({ folderId }: StudyProps = {}) {
 
   const currentWord = queue[0];
   const isCurrentReDrill = isReDrillCard(currentWord.id, reDrillCounts);
-  const canRequeueCurrent = canRequeueCard(currentWord.id, reDrillCounts);
+  const canRequeueCurrent = canRequeueCard(currentWord.id, reDrillCounts) && queue.length > 1;
   const totalInSession = sessionReviews.length + Math.max(0, queue.length - activeReDrillCount);
   const progressPercent = totalInSession > 0 ? Math.min(100, Math.round((sessionReviews.length / totalInSession) * 100)) : 0;
   const queueUnit =
@@ -1259,6 +1259,7 @@ export function Study({ folderId }: StudyProps = {}) {
               <SrsRatingBar
                 intervalStep={currentWord.learning_state.interval_step}
                 canRequeue={canRequeueCurrent}
+                isFinalCard={queue.length === 1}
                 isReDrill={isCurrentReDrill}
                 sessionKind={sessionKind}
                 disabled={submitting}

@@ -40,6 +40,7 @@ const RATING_CONFIG: Array<{
 export interface SrsRatingBarProps {
   intervalStep: number;
   canRequeue?: boolean;
+  isFinalCard?: boolean;
   isReDrill?: boolean;
   sessionKind?: StudySessionKind;
   disabled?: boolean;
@@ -50,6 +51,7 @@ export interface SrsRatingBarProps {
 export function SrsRatingBar({
   intervalStep,
   canRequeue = true,
+  isFinalCard = false,
   isReDrill = false,
   sessionKind = 'scheduled',
   disabled = false,
@@ -154,7 +156,7 @@ export function SrsRatingBar({
               {label}
             </span>
             <span
-              className="text-[11px] font-medium opacity-85 leading-tight tabular-nums"
+              className="text-[11px] font-medium opacity-85 leading-tight tabular-nums whitespace-nowrap"
               data-testid={`srs-interval-${rating}`}
             >
               {previews[rating]}
@@ -165,6 +167,14 @@ export function SrsRatingBar({
           </button>
         ))}
       </div>
+      {isFinalCard && (
+        <p
+          data-testid="final-card-redrill-hint"
+          className="text-center text-xs text-muted-foreground"
+        >
+          Final card in queue — skips in-session re-drill to preserve spacing.
+        </p>
+      )}
       {showKeyboardHint && (
         <p className="hidden md:block text-center text-xs text-muted-foreground">
           Rate recall with keys{' '}

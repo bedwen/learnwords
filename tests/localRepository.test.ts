@@ -181,7 +181,7 @@ describe('LocalRepository & Autonomous Client-Side Storage', () => {
       const updated = await repo.processReview(word.id, 'again');
 
       expect(updated.learning_state.mastery).toBe(2); // Strong -> Familiar
-      expect(updated.learning_state.interval_step).toBe(3); // Regressed 1 step (4 -> 3)
+      expect(updated.learning_state.interval_step).toBe(0); // Reset to step 0 (1d) on lapse
       expect(updated.learning_state.review_count).toBe(6);
       expect(updated.learning_state.wrong_count).toBe(1);
       expect(updated.learning_state.consecutive_correct).toBe(0); // Reset

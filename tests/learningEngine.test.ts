@@ -37,9 +37,21 @@ describe('LearningEngine', () => {
       expect(result.mastery).toBe(1); // Does not progress mastery
     });
 
-    it('regresses interval by 1 step on Again', () => {
-      const result = LearningEngine.processReview(getMockState(1, 2), [], 'again', now);
-      expect(result.interval_step).toBe(1);
+    it('resets interval to step 0 (1d) on Again from any step 0..7', () => {
+      for (let step = 0; step < INTERVAL_STEPS_DAYS.length; step++) {
+        const result = LearningEngine.processReview(getMockState(2, step), [], 'again', now);
+        expect(result.interval_step).toBe(0);
+        expect(result.next_review).toBe('2025-01-02T12:00:00.000Z');
+
+        const replay = LearningEngine.replayHistory(
+          [{ rating: 'again', reviewed_at: now }],
+          2,
+          step
+        );
+        expect(replay).not.toBeNull();
+        expect(replay!.interval_step).toBe(0);
+        expect(replay!.next_review).toBe('2025-01-02T12:00:00.000Z');
+      }
     });
 
     it('does not drop interval below 0', () => {
@@ -241,19 +253,20 @@ describe('LearningEngine', () => {
     it('computes formatted day strings matching LearningEngine.processReview for all steps 0..7', () => {
       for (let step = 0; step < INTERVAL_STEPS_DAYS.length; step++) {
         const previews = previewIntervals(step);
-        expect(previews.again).toBe('This session');
-
+        const againRes = LearningEngine.processReview(getMockState(1, step), [], 'again', now);
         const hardRes = LearningEngine.processReview(getMockState(1, step), [], 'hard', now);
         const goodRes = LearningEngine.processReview(getMockState(1, step), [], 'good', now);
         const easyRes = LearningEngine.processReview(getMockState(1, step), [], 'easy', now);
 
+        expect(againRes.interval_step).toBe(0);
+        expect(previews.again).toBe(`${INTERVAL_STEPS_DAYS[againRes.interval_step]}d · Re-drill`);
         expect(previews.hard).toBe(`${INTERVAL_STEPS_DAYS[hardRes.interval_step]}d`);
         expect(previews.good).toBe(`${INTERVAL_STEPS_DAYS[goodRes.interval_step]}d`);
         expect(previews.easy).toBe(`${INTERVAL_STEPS_DAYS[easyRes.interval_step]}d`);
       }
     });
 
-    it('returns regressed day count for Again when canRequeue is false', () => {
+    it('returns persisted 1d interval without Re-drill suffix when canRequeue is false', () => {
       expect(previewIntervals(0, { canRequeue: false })).toEqual({
         again: '1d',
         hard: '1d',
@@ -261,22 +274,28 @@ describe('LearningEngine', () => {
         easy: '7d',
       });
       expect(previewIntervals(4, { canRequeue: false })).toEqual({
-        again: '14d',
+        again: '1d',
         hard: '30d',
         good: '60d',
         easy: '120d',
+      });
+      expect(previewIntervals(6, { canRequeue: false })).toEqual({
+        again: '1d',
+        hard: '120d',
+        good: '180d',
+        easy: '180d',
       });
     });
 
     it('clamps out-of-range interval steps safely', () => {
       expect(previewIntervals(-2)).toEqual({
-        again: 'This session',
+        again: '1d · Re-drill',
         hard: '1d',
         good: '3d',
         easy: '7d',
       });
       expect(previewIntervals(99)).toEqual({
-        again: 'This session',
+        again: '1d · Re-drill',
         hard: '180d',
         good: '180d',
         easy: '180d',

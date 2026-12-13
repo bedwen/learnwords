@@ -12,6 +12,7 @@ import {
   StudySessionState,
 } from '../src/learning/studySession';
 import { SrsRatingBar } from '../src/components/study/SrsRatingBar';
+import { SentencePracticeView } from '../src/components/study/SentencePracticeView';
 import { isInteractiveShortcutTarget } from '../src/pages/Study';
 import { ReviewRating, WordWithState } from '../src/types';
 
@@ -69,8 +70,8 @@ describe('studySession in-session lapse re-queueing', () => {
     expect(next.shouldSubmitReview).toBe(true);
     expect(next.wasRequeued).toBe(true);
     expect(next.queue.map((w) => w.id)).toEqual(['w2', 'w3', 'w4', 'w1', 'w5']);
-    // Regressed interval_step by 1 (2 -> 1), matching LearningEngine.processReview
-    expect(next.queue[3].learning_state.interval_step).toBe(1);
+    // Resets interval_step to 0 (1d), matching LearningEngine.processReview
+    expect(next.queue[3].learning_state.interval_step).toBe(0);
     expect(isReDrillCard('w1', next.reDrillCounts)).toBe(true);
     expect(canRequeueCard('w1', next.reDrillCounts)).toBe(true);
     expect(countActiveReDrills(next.queue, next.reDrillCounts)).toBe(1);
@@ -102,40 +103,81 @@ describe('studySession in-session lapse re-queueing', () => {
     expect(graduated.missedWords.map((w) => w.id)).toEqual(['w1']);
   });
 
-  it('caps in-session re-drills at 2 retries per card', () => {
-    const w1 = makeWord('w1', 'ephemeral', 0);
+  it('caps in-session re-drills at 2 retries per card when other cards remain', () => {
+    const w1 = makeWord('w1', 'ephemeral', 4);
+    const w2 = makeWord('w2', 'lucid', 1);
     let state: StudySessionState = {
-      queue: [w1],
+      queue: [w1, w2],
       sessionReviews: [],
       reDrillCounts: {},
       missedWords: [],
     };
 
-    // Initial lapse -> retry 1 queued, submits review once
+    // Initial lapse -> retry 1 queued after w2, submits review once
     const r1 = applyStudyRating(state, 'again', 'words');
     expect(r1.shouldSubmitReview).toBe(true);
     expect(r1.wasRequeued).toBe(true);
     expect(r1.reDrillCounts['w1']).toBe(1);
-    expect(r1.queue).toHaveLength(1);
+    expect(r1.queue.map((w) => w.id)).toEqual(['w2', 'w1']);
+
+    // Simulate w1 reaching front again while another card (w3) remains in queue
+    const w3 = makeWord('w3', 'candid', 0);
+    const beforeRetry2: StudySessionState = {
+      ...r1,
+      queue: [r1.queue[1], w3],
+    };
 
     // 1st re-drill lapse -> retry 2 queued, no duplicate submitReview
-    const r2 = applyStudyRating(r1, 'again', 'words');
+    const r2 = applyStudyRating(beforeRetry2, 'again', 'words');
     expect(r2.shouldSubmitReview).toBe(false);
     expect(r2.wasRequeued).toBe(true);
     expect(r2.reDrillCounts['w1']).toBe(MAX_REDRILL_RETRIES);
     expect(canRequeueCard('w1', r2.reDrillCounts)).toBe(false);
-    expect(r2.queue).toHaveLength(1);
+    expect(r2.queue.map((w) => w.id)).toEqual(['w3', 'w1']);
 
     // 2nd re-drill lapse -> cap reached, card exits queue, no duplicate submitReview
-    const r3 = applyStudyRating(r2, 'again', 'words');
+    const beforeRetry3: StudySessionState = {
+      ...r2,
+      queue: [r2.queue[1], w3],
+    };
+    const r3 = applyStudyRating(beforeRetry3, 'again', 'words');
     expect(r3.shouldSubmitReview).toBe(false);
     expect(r3.wasRequeued).toBe(false);
-    expect(r3.queue).toHaveLength(0);
+    expect(r3.queue.map((w) => w.id)).toEqual(['w3']);
     expect(r3.reDrillCounts['w1']).toBeUndefined();
     expect(r3.sessionReviews).toHaveLength(1);
   });
 
-  it('regresses sentence_interval_step in sentences mode', () => {
+  it('skips in-session requeue on Again when only 1 card remains in the queue', () => {
+    const w1 = makeWord('w1', 'ubiquitous', 6, 5);
+    const initialWords: StudySessionState = {
+      queue: [w1],
+      sessionReviews: [],
+      reDrillCounts: {},
+      missedWords: [],
+      sessionKind: 'scheduled',
+    };
+
+    const wordsResult = applyStudyRating(initialWords, 'again', 'words');
+    expect(wordsResult.shouldSubmitReview).toBe(true);
+    expect(wordsResult.wasRequeued).toBe(false);
+    expect(wordsResult.queue).toHaveLength(0);
+    expect(wordsResult.reDrillCounts['w1']).toBeUndefined();
+    expect(wordsResult.sessionReviews).toEqual([{ wordId: 'w1', rating: 'again', mode: 'words' }]);
+    expect(wordsResult.missedWords.map((w) => w.id)).toEqual(['w1']);
+
+    const sentencesResult = applyStudyRating(initialWords, 'again', 'sentences');
+    expect(sentencesResult.shouldSubmitReview).toBe(true);
+    expect(sentencesResult.wasRequeued).toBe(false);
+    expect(sentencesResult.queue).toHaveLength(0);
+    expect(sentencesResult.reDrillCounts['w1']).toBeUndefined();
+    expect(sentencesResult.sessionReviews).toEqual([
+      { wordId: 'w1', rating: 'again', mode: 'sentences' },
+    ]);
+    expect(sentencesResult.missedWords.map((w) => w.id)).toEqual(['w1']);
+  });
+
+  it('resets sentence_interval_step to 0 in sentences mode', () => {
     const w1 = makeWord('w1', 'meticulous', 4, 3);
     const w2 = makeWord('w2', 'lucid', 1, 1);
 
@@ -152,7 +194,7 @@ describe('studySession in-session lapse re-queueing', () => {
 
     expect(next.wasRequeued).toBe(true);
     const requeued = next.queue.find((w) => w.id === 'w1')!;
-    expect(requeued.learning_state.sentence_interval_step).toBe(2);
+    expect(requeued.learning_state.sentence_interval_step).toBe(0);
     expect(requeued.learning_state.interval_step).toBe(4);
   });
 
@@ -212,28 +254,41 @@ describe('studySession in-session lapse re-queueing', () => {
 
   it('does not regress interval_step or sentence_interval_step a second time on re-drill Again', () => {
     const wWord = makeWord('w1', 'tenacious', 3, 4);
+    const wOther = makeWord('w2', 'lucid', 1, 1);
     const initialWords: StudySessionState = {
-      queue: [wWord],
+      queue: [wWord, wOther],
       sessionReviews: [],
       reDrillCounts: {},
       missedWords: [],
       sessionKind: 'scheduled',
     };
 
-    // Initial lapse regresses interval_step once (3 -> 2) and submits
+    // Initial lapse resets interval_step to 0 and submits
     const first = applyStudyRating(initialWords, 'again', 'words');
     expect(first.shouldSubmitReview).toBe(true);
-    expect(first.queue[0].learning_state.interval_step).toBe(2);
+    expect(first.wasRequeued).toBe(true);
+    const requeuedWord = first.queue.find((w) => w.id === 'w1')!;
+    expect(requeuedWord.learning_state.interval_step).toBe(0);
 
-    // Re-drill lapse must NOT regress interval_step again (stays 2) and must NOT submit
-    const second = applyStudyRating(first, 'again', 'words');
+    // Re-drill lapse must NOT submit or alter a non-zero step on re-drill
+    const reDrillWordState: StudySessionState = {
+      ...first,
+      queue: [
+        {
+          ...requeuedWord,
+          learning_state: { ...requeuedWord.learning_state, interval_step: 2 },
+        },
+        wOther,
+      ],
+    };
+    const second = applyStudyRating(reDrillWordState, 'again', 'words');
     expect(second.shouldSubmitReview).toBe(false);
     expect(second.wasRequeued).toBe(true);
-    expect(second.queue[0].learning_state.interval_step).toBe(2);
+    expect(second.queue.find((w) => w.id === 'w1')!.learning_state.interval_step).toBe(2);
 
-    // Same guarantee for sentences mode (sentence_interval_step 4 -> 3 -> stays 3)
+    // Same guarantee for sentences mode (sentence_interval_step 4 -> 0 on initial, untouched on re-drill)
     const initialSentences: StudySessionState = {
-      queue: [wWord],
+      queue: [wWord, wOther],
       sessionReviews: [],
       reDrillCounts: {},
       missedWords: [],
@@ -241,12 +296,23 @@ describe('studySession in-session lapse re-queueing', () => {
     };
     const sFirst = applyStudyRating(initialSentences, 'again', 'sentences');
     expect(sFirst.shouldSubmitReview).toBe(true);
-    expect(sFirst.queue[0].learning_state.sentence_interval_step).toBe(3);
+    const requeuedSentenceWord = sFirst.queue.find((w) => w.id === 'w1')!;
+    expect(requeuedSentenceWord.learning_state.sentence_interval_step).toBe(0);
 
-    const sSecond = applyStudyRating(sFirst, 'again', 'sentences');
+    const reDrillSentenceState: StudySessionState = {
+      ...sFirst,
+      queue: [
+        {
+          ...requeuedSentenceWord,
+          learning_state: { ...requeuedSentenceWord.learning_state, sentence_interval_step: 2 },
+        },
+        wOther,
+      ],
+    };
+    const sSecond = applyStudyRating(reDrillSentenceState, 'again', 'sentences');
     expect(sSecond.shouldSubmitReview).toBe(false);
     expect(sSecond.wasRequeued).toBe(true);
-    expect(sSecond.queue[0].learning_state.sentence_interval_step).toBe(3);
+    expect(sSecond.queue.find((w) => w.id === 'w1')!.learning_state.sentence_interval_step).toBe(2);
   });
 
   it('never submits reviews or regresses intervals during practice sessions while tracking local progress', () => {
@@ -286,30 +352,31 @@ describe('studySession in-session lapse re-queueing', () => {
 });
 
 describe('SrsRatingBar component', () => {
-  it('renders all four ratings with interval previews and [1]-[4] key hints', () => {
+  it('renders all four ratings with honest interval previews and [1]-[4] key hints', () => {
     const html = renderToStaticMarkup(
       React.createElement(SrsRatingBar, {
-        intervalStep: 0,
+        intervalStep: 6,
         canRequeue: true,
         onRate: vi.fn(),
       })
     );
 
     expect(html).toContain('Again');
-    expect(html).toContain('This session');
+    expect(html).toContain('1d · Re-drill');
+    expect(html).not.toContain('This session');
     expect(html).toContain('[1]');
     expect(html).toContain('Hard');
-    expect(html).toContain('1d');
+    expect(html).toContain('120d');
     expect(html).toContain('[2]');
     expect(html).toContain('Good');
-    expect(html).toContain('3d');
+    expect(html).toContain('180d');
     expect(html).toContain('[3]');
     expect(html).toContain('Easy');
-    expect(html).toContain('7d');
     expect(html).toContain('[4]');
+    expect(html).not.toContain('final-card-redrill-hint');
   });
 
-  it('shows day interval for Again when re-drill cap is reached (canRequeue=false)', () => {
+  it('shows persisted 1d interval without Re-drill when canRequeue is false', () => {
     const html = renderToStaticMarkup(
       React.createElement(SrsRatingBar, {
         intervalStep: 2,
@@ -319,10 +386,80 @@ describe('SrsRatingBar component', () => {
     );
 
     expect(html).not.toContain('This session');
-    expect(html).toContain('3d'); // again: step 2 -> 1 = 3d
-    expect(html).toContain('7d'); // hard: step 2 = 7d
-    expect(html).toContain('14d'); // good: step 3 = 14d
-    expect(html).toContain('30d'); // easy: step 4 = 30d
+    expect(html).not.toContain('Re-drill');
+    expect(html).toContain('data-testid="srs-interval-again">1d<');
+    expect(html).toContain('data-testid="srs-interval-hard">7d<');
+    expect(html).toContain('data-testid="srs-interval-good">14d<');
+    expect(html).toContain('data-testid="srs-interval-easy">30d<');
+  });
+
+  it('shows calm final-card footer hint on initial scheduled final card only', () => {
+    const finalScheduledHtml = renderToStaticMarkup(
+      React.createElement(SrsRatingBar, {
+        intervalStep: 6,
+        canRequeue: false,
+        isFinalCard: true,
+        onRate: vi.fn(),
+      })
+    );
+    expect(finalScheduledHtml).toContain('data-testid="final-card-redrill-hint"');
+    expect(finalScheduledHtml).toContain('skips in-session re-drill to preserve spacing');
+    expect(finalScheduledHtml).toContain('data-testid="srs-interval-again">1d<');
+
+    const finalPracticeHtml = renderToStaticMarkup(
+      React.createElement(SrsRatingBar, {
+        intervalStep: 6,
+        canRequeue: false,
+        isFinalCard: true,
+        sessionKind: 'practice',
+        onRate: vi.fn(),
+      })
+    );
+    expect(finalPracticeHtml).not.toContain('final-card-redrill-hint');
+
+    const finalReDrillHtml = renderToStaticMarkup(
+      React.createElement(SrsRatingBar, {
+        intervalStep: 6,
+        canRequeue: false,
+        isFinalCard: true,
+        isReDrill: true,
+        onRate: vi.fn(),
+      })
+    );
+    expect(finalReDrillHtml).not.toContain('final-card-redrill-hint');
+  });
+
+  it('passes honest single-card canRequeue and final-card hint in SentencePracticeView', () => {
+    const w1 = makeWord('w1', 'ubiquitous', 6, 6);
+    const w2 = makeWord('w2', 'ephemeral', 2, 2);
+
+    const multiCardHtml = renderToStaticMarkup(
+      React.createElement(SentencePracticeView, {
+        queue: [w1, w2],
+        folders: [],
+        canRequeue: true,
+        defaultRevealed: true,
+        onReview: vi.fn(),
+        onSwitchToFlashcards: vi.fn(),
+        onRefreshQueue: vi.fn(),
+      })
+    );
+    expect(multiCardHtml).toContain('data-testid="srs-interval-again">1d · Re-drill<');
+    expect(multiCardHtml).not.toContain('final-card-redrill-hint');
+
+    const singleCardHtml = renderToStaticMarkup(
+      React.createElement(SentencePracticeView, {
+        queue: [w1],
+        folders: [],
+        canRequeue: true,
+        defaultRevealed: true,
+        onReview: vi.fn(),
+        onSwitchToFlashcards: vi.fn(),
+        onRefreshQueue: vi.fn(),
+      })
+    );
+    expect(singleCardHtml).toContain('data-testid="srs-interval-again">1d<');
+    expect(singleCardHtml).toContain('data-testid="final-card-redrill-hint"');
   });
 
   it('invokes onRate with the clicked rating', () => {
