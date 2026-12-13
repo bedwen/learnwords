@@ -116,7 +116,7 @@ describe('Actionable Home and Statistics UI', () => {
     expect(html).toContain('Manage Words');
   });
 
-  it('renders accessible button controls for Study Rhythm heatmap cells', () => {
+  it('renders a composite Study Rhythm heatmap grid with 44px touch controls and zero 12x12px button cells', () => {
     setCached('home_summary', makeHomeSummary());
     const html = renderToStaticMarkup(
       <MemoryRouter>
@@ -124,8 +124,34 @@ describe('Actionable Home and Statistics UI', () => {
       </MemoryRouter>
     );
 
-    expect(html).toContain('aria-pressed="false"');
+    expect(html).toContain('role="grid"');
+    expect((html.match(/tabIndex="0"/gi) ?? []).length).toBe(1);
+    expect(html).toContain('aria-activedescendant="heatmap-day-2026-12-13"');
+    expect(html).toContain('role="gridcell"');
+    expect(html).toContain('data-date="2026-12-13"');
     expect(html).toContain('10 activities on Dec 13, 2026 (2 reviews, 8 words added)');
+
+    // Zero 12x12px <button> heatmap cells
+    expect(html).not.toMatch(/<button[^>]*w-3 h-3/);
+
+    // 44px mobile touch controls for Previous day, Next day, and Clear
+    expect(html).toMatch(/<button[^>]*aria-label="Previous day"[^>]*min-h-\[44px\] min-w-\[44px\]/);
+    expect(html).toMatch(/<button[^>]*aria-label="Next day"[^>]*min-h-\[44px\] min-w-\[44px\]/);
+    expect(html).toMatch(/<button[^>]*min-h-\[44px\] min-w-\[44px\] md:min-h-0 md:min-w-0 px-2[^>]*>Clear<\/button>/);
+  });
+
+  it('disables heatmap day steppers and preserves active-days summary when activityDays is empty', () => {
+    setCached('home_summary', makeHomeSummary({ activityDays: [], activeDaysLast90: 0 }));
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <Home />
+      </MemoryRouter>
+    );
+
+    expect(html).toContain('0 active days');
+    expect(html).toMatch(/<button[^>]*aria-label="Previous day"[^>]*disabled=""/);
+    expect(html).toMatch(/<button[^>]*aria-label="Next day"[^>]*disabled=""/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Clear<\/button>/);
   });
 
   it('renders interactive drill-through buttons and select-text terms on Statistics', () => {
