@@ -13,10 +13,29 @@ import {
   SentencePracticeDirection,
 } from '../../types';
 import { getNextIntervalPreviews } from '../../learning/learningEngine';
+import { isMobileApp } from '../../platform';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 
 const DIRECTION_STORAGE_KEY = 'learnwords_sentence_direction';
+
+/**
+ * Auto-focus the sentence input on desktop/fine-pointer devices, but skip on
+ * Capacitor mobile builds and coarse-pointer touch browsers so the virtual
+ * keyboard does not pop up unsolicited when a new card mounts.
+ */
+export function shouldAutoFocusSentenceInput(): boolean {
+  if (isMobileApp()) {
+    return false;
+  }
+  if (typeof window === 'undefined') {
+    return false;
+  }
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) {
+    return false;
+  }
+  return true;
+}
 
 const RATING_CONFIG: Array<{
   rating: ReviewRating;
@@ -60,6 +79,7 @@ interface SentencePracticeViewProps {
   onReview: (rating: ReviewRating) => Promise<void>;
   onSwitchToFlashcards: () => void;
   onRefreshQueue: () => void;
+  defaultRevealed?: boolean;
 }
 
 export function SentencePracticeView({
@@ -68,6 +88,7 @@ export function SentencePracticeView({
   onReview,
   onSwitchToFlashcards,
   onRefreshQueue,
+  defaultRevealed = false,
 }: SentencePracticeViewProps) {
   const [direction, setDirection] = useState<SentencePracticeDirection>(() => {
     try {
@@ -84,21 +105,24 @@ export function SentencePracticeView({
   });
 
   const [input, setInput] = useState('');
-  const [isRevealed, setIsRevealed] = useState(false);
+  const [isRevealed, setIsRevealed] = useState(defaultRevealed);
   const [submitting, setSubmitting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const currentWord = queue[0];
 
-  // Reset input and revelation state whenever the active card changes
+  // Reset input, revelation state, and scroll position whenever the active card changes
   useEffect(() => {
     setIsRevealed(false);
     setInput('');
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
   }, [currentWord?.id]);
 
-  // Focus input on desktop when moving to a new word
+  // Focus input on desktop when moving to a new word; skip on mobile/touch devices
   useEffect(() => {
-    if (!isRevealed && textareaRef.current && window.innerWidth >= 768) {
+    if (!isRevealed && textareaRef.current && shouldAutoFocusSentenceInput()) {
       textareaRef.current.focus();
     }
   }, [isRevealed, currentWord?.id]);
@@ -229,7 +253,7 @@ export function SentencePracticeView({
   );
 
   return (
-    <div className="flex flex-col items-center w-full max-w-[640px] mx-auto space-y-4">
+    <div className="flex flex-col items-center w-full max-w-[640px] mx-auto space-y-3 sm:space-y-4">
       {/* Direction Selector */}
       <div className="flex items-center justify-between w-full">
         <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto p-1 bg-secondary/70 rounded-xl border border-border text-xs font-medium">
@@ -259,9 +283,9 @@ export function SentencePracticeView({
       </div>
 
       {/* Main Prompt Card */}
-      <Card className="w-full p-5 sm:p-8 space-y-5">
+      <Card className="w-full p-4 sm:p-8 space-y-3.5 sm:space-y-5">
         {/* Card Header */}
-        <div className="flex items-center justify-between text-xs text-muted-foreground border-b border-border pb-3">
+        <div className="flex items-center justify-between text-xs text-muted-foreground border-b border-border pb-2.5 sm:pb-3">
           <span className="truncate max-w-[55%]">{getWordFolderLabels(currentWord)}</span>
           <span className="shrink-0 tabular-nums">
             {currentWord.level} · {getStatusLabel(currentWord.learning_state.sentence_mastery ?? currentWord.learning_state.mastery)}
@@ -269,7 +293,7 @@ export function SentencePracticeView({
         </div>
 
         {/* Prompt Content */}
-        <div className="space-y-3 py-1 text-left">
+        <div className="space-y-2 sm:space-y-3 py-0.5 sm:py-1 text-left">
           <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
             <span className="uppercase tracking-[0.12em] text-muted-foreground font-medium">
               {direction === 'sentence_to_translation' ? 'Translate Sentence' : 'Write Sentence'}
@@ -331,9 +355,9 @@ export function SentencePracticeView({
           </div>
         ) : (
           /* Revealed Comparison State */
-          <div className="space-y-5 pt-4 border-t border-border">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
-              <div className="p-4 rounded-xl bg-recall-good/10 border border-recall-good/25 space-y-1.5">
+          <div className="space-y-3.5 sm:space-y-5 pt-3.5 sm:pt-4 border-t border-border">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 text-left">
+              <div className="p-3 sm:p-4 rounded-xl bg-recall-good/10 border border-recall-good/25 space-y-1.5">
                 <div className="flex items-center gap-1.5 text-recall-good text-xs font-semibold">
                   <Check className="h-3.5 w-3.5" />
                   <span>Reference</span>
@@ -343,7 +367,7 @@ export function SentencePracticeView({
                 </p>
               </div>
 
-              <div className="p-4 rounded-xl bg-secondary/50 border border-border space-y-1.5">
+              <div className="p-3 sm:p-4 rounded-xl bg-secondary/50 border border-border space-y-1.5">
                 <div className="text-xs font-medium text-muted-foreground">
                   Your Answer
                 </div>
@@ -354,7 +378,7 @@ export function SentencePracticeView({
             </div>
 
             {/* Target Word Details */}
-            <div className="p-3.5 rounded-xl bg-secondary/40 border border-border/70 text-left flex flex-col sm:flex-row sm:items-baseline justify-between gap-1.5 text-xs">
+            <div className="p-3 sm:p-3.5 rounded-xl bg-secondary/40 border border-border/70 text-left flex flex-col sm:flex-row sm:items-baseline justify-between gap-1.5 text-xs">
               <div>
                 <strong className="font-serif font-medium text-foreground text-sm mr-2 select-text">
                   {currentWord.word}
@@ -369,8 +393,8 @@ export function SentencePracticeView({
             </div>
 
             {/* SRS Self-Assessment Buttons */}
-            <div className="space-y-2.5">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 w-full">
+            <div className="space-y-2 sm:space-y-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5 w-full">
                 {RATING_CONFIG.map(({ rating, label, keyHint, className }) => (
                   <button
                     key={rating}
