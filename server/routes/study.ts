@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { StudyService } from '../services/study';
-import { ReviewRating, StudyMode } from '../../src/types';
+import { ReviewRating, StudyFocus, StudyMode } from '../../src/types';
 
 const router = Router();
 
@@ -11,7 +11,15 @@ router.get('/queue', (req, res) => {
     const mode: StudyMode = req.query.mode === 'sentences' ? 'sentences' : 'words';
     const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 50;
     const practiceAll = req.query.practiceAll === 'true';
-    const queue = StudyService.getStudyQueue(isNaN(limit) ? 50 : limit, folderId, mode, practiceAll);
+    const focus: StudyFocus | undefined =
+      req.query.focus === 'difficult' ? 'difficult' : undefined;
+    const queue = StudyService.getStudyQueue(
+      isNaN(limit) ? 50 : limit,
+      folderId,
+      mode,
+      practiceAll,
+      focus
+    );
     res.json(queue);
   } catch (error) {
     console.error('Error fetching study queue:', error);

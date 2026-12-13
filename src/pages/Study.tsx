@@ -16,6 +16,7 @@ import {
   ReviewRating,
   Folder,
   FolderListResponse,
+  StudyFocus,
   StudyMode,
   StudySessionKind,
   FlashcardDirection,
@@ -166,6 +167,10 @@ export function Study({ folderId }: StudyProps = {}) {
     () => searchParams.get('folderId') || folderId || undefined
   );
   const cachedFolders = getCached<FolderListResponse>('folders_list');
+  const [folderSummary, setFolderSummary] = useState<FolderListResponse | null>(
+    cachedFolders ?? null
+  );
+  const [foldersLoaded, setFoldersLoaded] = useState<boolean>(Boolean(cachedFolders));
   const [folders, setFolders] = useState<Folder[]>(cachedFolders ? cachedFolders.folders : []);
   const [folderSwitcherOpen, setFolderSwitcherOpen] = useState(false);
   const switcherRef = useRef<HTMLDivElement>(null);
@@ -176,14 +181,18 @@ export function Study({ folderId }: StudyProps = {}) {
     setActiveFolderId(urlFolderId);
   }, [searchParams, folderId]);
 
-  // Load folders for the switcher and for word labels
+  // Load folders for the switcher, word labels, and empty-deck detection
   useEffect(() => {
     getFolders()
       .then((data) => {
+        setFolderSummary(data);
         setFolders(data.folders);
         setCached('folders_list', data);
       })
-      .catch(console.error);
+      .catch(console.error)
+      .finally(() => {
+        setFoldersLoaded(true);
+      });
   }, []);
 
   // Close switcher on click outside
@@ -304,6 +313,8 @@ export function Study({ folderId }: StudyProps = {}) {
 
   // Study mode: 'words' (default) or 'sentences'
   const currentMode: StudyMode = searchParams.get('mode') === 'sentences' ? 'sentences' : 'words';
+  const studyFocus: StudyFocus | undefined =
+    searchParams.get('focus') === 'difficult' ? 'difficult' : undefined;
 
   const performModeSwitch = useCallback(
     async (nextMode: StudyMode) => {
@@ -317,6 +328,7 @@ export function Study({ folderId }: StudyProps = {}) {
       setMissedWords([]);
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
+        next.delete('focus');
         if (nextMode === 'sentences') {
           next.set('mode', 'sentences');
         } else {
@@ -344,14 +356,20 @@ export function Study({ folderId }: StudyProps = {}) {
       await flushPendingReview();
       setRestoredSentenceAttempt(null);
       setLoading(true);
-      setSessionKind(practiceAll ? 'practice' : 'scheduled');
-      if (practiceAll) {
+      const isPracticeSession = practiceAll || studyFocus === 'difficult';
+      setSessionKind(isPracticeSession ? 'practice' : 'scheduled');
+      if (isPracticeSession) {
         setSessionReviews([]);
         setReDrillCounts({});
         setMissedWords([]);
       }
       try {
-        const data = await getStudyQueue(activeFolderId, currentMode, practiceAll === true);
+        const data = await getStudyQueue(
+          activeFolderId,
+          currentMode,
+          practiceAll === true,
+          studyFocus
+        );
         setQueue(data);
         setReDrillCounts({});
         setError(null);
@@ -361,7 +379,7 @@ export function Study({ folderId }: StudyProps = {}) {
         setLoading(false);
       }
     },
-    [activeFolderId, currentMode, flushPendingReview]
+    [activeFolderId, currentMode, studyFocus, flushPendingReview]
   );
 
   const handleDrillMissed = useCallback(
@@ -389,10 +407,14 @@ export function Study({ folderId }: StudyProps = {}) {
       fetchQueue(false);
       getFolders()
         .then((data) => {
+          setFolderSummary(data);
           setFolders(data.folders);
           setCached('folders_list', data);
         })
-        .catch(console.error);
+        .catch(console.error)
+        .finally(() => {
+          setFoldersLoaded(true);
+        });
     };
     window.addEventListener('learnwords:synced', handleSynced);
     return () => window.removeEventListener('learnwords:synced', handleSynced);
@@ -672,6 +694,7 @@ export function Study({ folderId }: StudyProps = {}) {
       setMissedWords([]);
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
+        next.delete('focus');
         if (fId) {
           next.set('folderId', fId);
         } else {
@@ -738,8 +761,8 @@ export function Study({ folderId }: StudyProps = {}) {
     </div>
   );
 
-  const isMobileFlashcardStage = queue.length > 0 && currentMode === 'words';
-  const undoOverlayBottomClass = isMobileFlashcardStage
+  const isMobilePinnedStage = queue.length > 0;
+  const undoOverlayBottomClass = isMobilePinnedStage
     ? 'bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:bottom-5'
     : 'bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] md:bottom-5';
 
@@ -757,7 +780,24 @@ export function Study({ folderId }: StudyProps = {}) {
     </div>
   ) : null;
 
-  if (loading && queue.length === 0) {
+  const isActiveCollectionEmpty = (() => {
+    if (!folderSummary) return false;
+    const totalWords =
+      folderSummary.totalWordCount ??
+      folderSummary.folders.reduce((sum, f) => sum + f.wordCount, 0) +
+        folderSummary.ungroupedCount;
+    if (totalWords === 0) return true;
+    if (activeFolderId === 'ungrouped') {
+      return folderSummary.ungroupedCount === 0;
+    }
+    if (activeFolderId) {
+      const activeFolder = folderSummary.folders.find((f) => f.id === activeFolderId);
+      return activeFolder ? activeFolder.wordCount === 0 : false;
+    }
+    return false;
+  })();
+
+  if ((loading && queue.length === 0) || (queue.length === 0 && !foldersLoaded && !error)) {
     return (
       <>
         <div className="min-h-[100dvh] md:min-h-[calc(100vh-140px)] flex flex-col">
@@ -817,6 +857,8 @@ export function Study({ folderId }: StudyProps = {}) {
       );
     }
 
+    const isDifficultFocus = studyFocus === 'difficult';
+
     return (
       <>
         <div className="min-h-[100dvh] md:min-h-0 flex flex-col">
@@ -825,10 +867,31 @@ export function Study({ folderId }: StudyProps = {}) {
             mode={currentMode}
             folderName={activeFolderId ? getActiveFolderName() : undefined}
             isFolderFiltered={Boolean(activeFolderId)}
-            onPracticeAll={() => fetchQueue(true)}
-            onToggleMode={toggleMode}
+            isEmptyDeck={isActiveCollectionEmpty}
+            isDifficultFocus={isDifficultFocus}
+            onPracticeAll={
+              isActiveCollectionEmpty || isDifficultFocus ? undefined : () => fetchQueue(true)
+            }
+            onToggleMode={isActiveCollectionEmpty || isDifficultFocus ? undefined : toggleMode}
+            onClearFocus={
+              isDifficultFocus
+                ? () => {
+                    setSearchParams((prev) => {
+                      const next = new URLSearchParams(prev);
+                      next.delete('focus');
+                      return next;
+                    });
+                  }
+                : undefined
+            }
             onNavigateWords={() => {
               void navigateAfterFlush('/words');
+            }}
+            onNavigateData={() => {
+              void navigateAfterFlush('/data');
+            }}
+            onNavigateStatistics={() => {
+              void navigateAfterFlush('/statistics');
             }}
             onNavigateHome={() => {
               void navigateAfterFlush('/');
@@ -857,11 +920,7 @@ export function Study({ folderId }: StudyProps = {}) {
 
   return (
     <div
-      className={`flex flex-col items-center w-full ${
-        currentMode === 'words'
-          ? 'h-[100dvh] overflow-y-auto md:h-auto md:min-h-[calc(100vh-140px)] md:overflow-visible'
-          : 'justify-start h-auto min-h-[100dvh] overflow-visible md:min-h-[calc(100vh-140px)]'
-      } md:justify-center`}
+      className="flex flex-col items-center w-full h-[100dvh] overflow-y-auto md:h-auto md:min-h-[calc(100vh-140px)] md:overflow-visible md:justify-center"
     >
       {/* Minimal Session Top Bar */}
       <div
@@ -1003,7 +1062,7 @@ export function Study({ folderId }: StudyProps = {}) {
       </div>
 
       {currentMode === 'sentences' ? (
-        <div className="w-full flex justify-center px-4 md:px-0 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] md:pb-6">
+        <div className="flex-1 min-h-0 md:flex-initial w-full max-w-[640px] flex flex-col px-4 md:px-0 md:pb-6">
           <SentencePracticeView
             queue={queue}
             folders={folders}
