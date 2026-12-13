@@ -96,6 +96,13 @@
   --color-accent-900: 30 58 138;
 }
 
+@media (max-width: 767px) {
+  :root[data-mobile-keyboard-open='true'],
+  [data-mobile-keyboard-open='true'] {
+    --mobile-nav-height: 0px;
+  }
+}
+
 .dark {
   color-scheme: dark;
 

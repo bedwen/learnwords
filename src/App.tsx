@@ -23,6 +23,7 @@ import { BackButtonProvider } from './context/BackButtonContext';
 import { isLocalDatabaseInitialized, hydrateLocalDatabase } from './storage/syncHydrator';
 import { checkAndMigrateDesktopData } from './storage/desktopMigration';
 import { isMobileApp } from './platform';
+import { useMobileKeyboardVisible } from './hooks/useMobileKeyboardVisible';
 import {
   autoSync,
   createStudyAwareAutoSyncController,
@@ -36,6 +37,8 @@ function AppContent() {
   const location = useLocation();
   const navigate = useNavigate();
   const isStudy = location.pathname.startsWith('/study');
+  const isMobileKeyboardVisible = useMobileKeyboardVisible(location.pathname);
+  const hideMobileNav = !isStudy && isMobileKeyboardVisible;
   const isStudyRef = useRef(isStudy);
   const syncControllerRef = useRef<StudyAwareAutoSyncController | null>(null);
   const toast = useToast();
@@ -45,6 +48,18 @@ function AppContent() {
     isStudyRef.current = isStudy;
     syncControllerRef.current?.setIsStudy(isStudy);
   }, [isStudy]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (hideMobileNav) {
+      document.documentElement.setAttribute('data-mobile-keyboard-open', 'true');
+    } else {
+      document.documentElement.removeAttribute('data-mobile-keyboard-open');
+    }
+    return () => {
+      document.documentElement.removeAttribute('data-mobile-keyboard-open');
+    };
+  }, [hideMobileNav]);
 
   useEffect(() => {
     if (isMobileApp()) {
@@ -137,14 +152,17 @@ function AppContent() {
 
   const mobileNavLinkClass = ({ isActive }: { isActive: boolean }) =>
     cn(
-      'relative flex flex-col items-center justify-center flex-1 min-h-[var(--mobile-nav-height)] py-1.5 px-1 text-[11px] font-medium transition-colors duration-150 touch-manipulation',
+      'relative flex flex-col items-center justify-center flex-1 min-h-[3.5rem] py-1.5 px-1 text-[11px] font-medium transition-colors duration-150 touch-manipulation',
       isActive
         ? 'text-primary font-semibold'
         : 'text-muted-foreground active:text-foreground'
     );
 
   return (
-    <div className="min-h-[100dvh] bg-background text-foreground transition-colors duration-200 flex flex-col">
+    <div
+      data-mobile-keyboard-open={hideMobileNav ? 'true' : undefined}
+      className="min-h-[100dvh] bg-background text-foreground transition-colors duration-200 flex flex-col"
+    >
         {syncNotice && !isStudy && (
           <SyncStatusNotice
             category={syncNotice}
@@ -230,11 +248,18 @@ function AppContent() {
           </ErrorBoundary>
         </main>
 
-        {/* Mobile Fixed Bottom Navigation Bar (hidden during immersive /study sessions) */}
+        {/* Mobile Fixed Bottom Navigation Bar (hidden during immersive /study sessions and active soft keyboard) */}
         {!isStudy && (
           <nav
             aria-label="Mobile Navigation"
-            className="fixed bottom-0 left-0 right-0 z-40 bg-card border-t border-border flex items-stretch justify-around px-1 pb-[env(safe-area-inset-bottom,0px)] md:hidden"
+            aria-hidden={hideMobileNav || undefined}
+            data-keyboard-hidden={hideMobileNav ? 'true' : 'false'}
+            className={cn(
+              'fixed bottom-0 left-0 right-0 z-40 bg-card border-t border-border flex items-stretch justify-around px-1 pb-[env(safe-area-inset-bottom,0px)] md:hidden transition-[transform,opacity] duration-150 ease-out motion-reduce:transition-none',
+              hideMobileNav
+                ? 'translate-y-full opacity-0 pointer-events-none invisible'
+                : 'translate-y-0 opacity-100 pointer-events-auto visible'
+            )}
           >
             <NavLink to="/" end className={mobileNavLinkClass}>
               {({ isActive }) => (
