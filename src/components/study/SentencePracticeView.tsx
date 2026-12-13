@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -6,6 +6,7 @@ import {
   RotateCw,
   BookOpen,
   Lightbulb,
+  Volume2,
 } from 'lucide-react';
 import {
   WordWithState,
@@ -14,6 +15,7 @@ import {
   SentencePracticeDirection,
 } from '../../types';
 import { isMobileApp } from '../../platform';
+import { speakText, stopSpeech } from '../../lib/speech';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { SrsRatingBar } from './SrsRatingBar';
@@ -46,6 +48,8 @@ interface SentencePracticeViewProps {
   onSwitchToFlashcards: () => void;
   onRefreshQueue: () => void;
   defaultRevealed?: boolean;
+  restoreRevealedKey?: number;
+  undoBar?: React.ReactNode;
 }
 
 export function SentencePracticeView({
@@ -57,6 +61,8 @@ export function SentencePracticeView({
   onSwitchToFlashcards,
   onRefreshQueue,
   defaultRevealed = false,
+  restoreRevealedKey = 0,
+  undoBar,
 }: SentencePracticeViewProps) {
   const [direction, setDirection] = useState<SentencePracticeDirection>(() => {
     try {
@@ -77,18 +83,28 @@ export function SentencePracticeView({
   const [hintLevel, setHintLevel] = useState<0 | 1 | 2>(0);
   const [submitting, setSubmitting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const lastRestoreKeyRef = useRef(restoreRevealedKey);
 
   const currentWord = queue[0];
 
+  // Stop any active speech when unmounting
+  useEffect(() => () => stopSpeech(), []);
+
   // Reset input, hint, revelation state, and scroll position whenever the active card or direction changes
   useEffect(() => {
-    setIsRevealed(false);
+    stopSpeech();
+    if (restoreRevealedKey !== lastRestoreKeyRef.current) {
+      lastRestoreKeyRef.current = restoreRevealedKey;
+      setIsRevealed(true);
+    } else {
+      setIsRevealed(false);
+    }
     setInput('');
     setHintLevel(0);
     if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
       window.scrollTo({ top: 0, behavior: 'auto' });
     }
-  }, [currentWord?.id, direction]);
+  }, [currentWord?.id, direction, restoreRevealedKey]);
 
   // Focus input on desktop when moving to a new word; skip on mobile/touch devices
   useEffect(() => {
@@ -139,6 +155,30 @@ export function SentencePracticeView({
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName ?? '';
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || target?.isContentEditable) {
+        return;
+      }
+
+      if (
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === 'a' &&
+        currentWord
+      ) {
+        e.preventDefault();
+        if (direction === 'sentence_to_translation' && currentWord.example_sentence) {
+          speakText(currentWord.example_sentence, { lang: 'en-US' });
+        } else if (isRevealed && currentWord.example_sentence) {
+          speakText(currentWord.example_sentence, { lang: 'en-US' });
+        } else if (currentWord.example_translation) {
+          speakText(currentWord.example_translation, { lang: null });
+        }
+        return;
+      }
+
       if (isRevealed && !submitting && queue.length > 0) {
         if (e.key === '1') {
           e.preventDefault();
@@ -158,7 +198,7 @@ export function SentencePracticeView({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isRevealed, submitting, queue.length, handleRatingSubmit]);
+  }, [isRevealed, submitting, queue.length, handleRatingSubmit, currentWord, direction]);
 
   const getWordFolderLabels = (word: WordWithState): string => {
     if (!word.folderIds || word.folderIds.length === 0) {
@@ -325,9 +365,27 @@ export function SentencePracticeView({
             )}
           </div>
 
-          <p className="font-serif text-xl sm:text-2xl text-foreground leading-relaxed select-text">
-            &ldquo;{promptSentence}&rdquo;
-          </p>
+          <div className="flex items-start justify-between gap-2">
+            <p className="font-serif text-xl sm:text-2xl text-foreground leading-relaxed select-text">
+              &ldquo;{promptSentence}&rdquo;
+            </p>
+            {promptSentence && (
+              <button
+                type="button"
+                onClick={() =>
+                  speakText(promptSentence, {
+                    lang: direction === 'sentence_to_translation' ? 'en-US' : null,
+                  })
+                }
+                aria-label="Pronounce prompt sentence"
+                title="Pronounce sentence (A)"
+                data-testid="btn-speak-prompt"
+                className="inline-flex items-center justify-center h-11 w-11 md:h-8 md:w-8 -mr-2 -mt-1 md:mr-0 md:mt-0.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors shrink-0 cursor-pointer touch-manipulation"
+              >
+                <Volume2 className="h-4 w-4" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Input & Check Block */}
@@ -372,9 +430,27 @@ export function SentencePracticeView({
           <div className="space-y-3.5 sm:space-y-5 pt-3.5 sm:pt-4 border-t border-border">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 text-left">
               <div className="p-3 sm:p-4 rounded-xl bg-recall-good/10 border border-recall-good/25 space-y-1.5">
-                <div className="flex items-center gap-1.5 text-recall-good text-xs font-semibold">
-                  <Check className="h-3.5 w-3.5" />
-                  <span>Reference</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-recall-good text-xs font-semibold">
+                    <Check className="h-3.5 w-3.5" />
+                    <span>Reference</span>
+                  </div>
+                  {referenceAnswer && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        speakText(referenceAnswer, {
+                          lang: direction === 'translation_to_sentence' ? 'en-US' : null,
+                        })
+                      }
+                      aria-label="Pronounce reference sentence"
+                      title="Pronounce reference"
+                      data-testid="btn-speak-reference"
+                      className="inline-flex items-center justify-center h-11 w-11 md:h-7 md:w-7 -mr-2 -my-2 md:mr-0 md:my-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors shrink-0 cursor-pointer touch-manipulation"
+                    >
+                      <Volume2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
                 <p className="font-serif text-base text-foreground leading-relaxed select-text">
                   {referenceAnswer}
@@ -416,6 +492,7 @@ export function SentencePracticeView({
           </div>
         )}
       </Card>
+      {undoBar}
     </div>
   );
 }

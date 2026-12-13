@@ -67,7 +67,7 @@ export function SrsRatingBar({
             disabled={disabled}
             onClick={() => onRate(rating)}
             data-testid={`srs-rate-${rating}`}
-            className={`flex flex-col items-center justify-center gap-0.5 min-h-[58px] py-2.5 px-2 rounded-xl border transition-colors cursor-pointer touch-manipulation disabled:opacity-50 ${className}`}
+            className={`flex flex-col items-center justify-center gap-0.5 min-h-[56px] md:min-h-[58px] py-2 md:py-2.5 px-2 rounded-xl border transition-colors cursor-pointer touch-manipulation disabled:opacity-50 ${className}`}
           >
             <span className="text-[13px] sm:text-sm font-bold leading-tight">
               {label}
@@ -78,7 +78,7 @@ export function SrsRatingBar({
             >
               {previews[rating]}
             </span>
-            <span className="text-[11px] opacity-65 leading-tight mt-0.5 font-mono">
+            <span className="hidden md:inline text-[11px] opacity-65 leading-tight mt-0.5 font-mono">
               {keyHint}
             </span>
           </button>
