@@ -92,30 +92,45 @@ describe('calculateSessionMetrics', () => {
     expect(metrics.accuracy).toBe(100);
   });
 
-  it('correctly aggregates rating counts and calculates 0% accuracy for failed cards', () => {
+  it('counts Hard as recalled in accuracy while still tracking it in needsReviewCount', () => {
     const reviews: SessionReviewItem[] = [
       { wordId: 'w1', rating: 'again', mode: 'words' },
       { wordId: 'w2', rating: 'hard', mode: 'words' },
     ];
     const metrics = calculateSessionMetrics(reviews);
     expect(metrics.total).toBe(2);
-    expect(metrics.correctCount).toBe(0);
+    expect(metrics.correctCount).toBe(1);
     expect(metrics.needsReviewCount).toBe(2);
-    expect(metrics.accuracy).toBe(0);
+    expect(metrics.accuracy).toBe(50);
+
+    const allAgain = calculateSessionMetrics([{ wordId: 'w1', rating: 'again' }]);
+    expect(allAgain.correctCount).toBe(0);
+    expect(allAgain.accuracy).toBe(0);
+
+    const hardAndGood = calculateSessionMetrics([
+      { wordId: 'w1', rating: 'hard' },
+      { wordId: 'w2', rating: 'hard' },
+      { wordId: 'w3', rating: 'good' },
+      { wordId: 'w4', rating: 'good' },
+      { wordId: 'w5', rating: 'good' },
+    ]);
+    expect(hardAndGood.correctCount).toBe(5);
+    expect(hardAndGood.needsReviewCount).toBe(2);
+    expect(hardAndGood.accuracy).toBe(100);
   });
 
   it('rounds accuracy percentage to nearest integer (e.g. 2/3 = 67% and 1/3 = 33%)', () => {
     const reviews67: SessionReviewItem[] = [
-      { wordId: 'w1', rating: 'good', mode: 'sentences' },
-      { wordId: 'w2', rating: 'good', mode: 'sentences' },
-      { wordId: 'w3', rating: 'again', mode: 'sentences' },
+      { wordId: 'w1', rating: 'easy', mode: 'words' },
+      { wordId: 'w2', rating: 'hard', mode: 'words' },
+      { wordId: 'w3', rating: 'again', mode: 'words' },
     ];
     expect(calculateSessionMetrics(reviews67).accuracy).toBe(67);
 
     const reviews33: SessionReviewItem[] = [
-      { wordId: 'w1', rating: 'easy', mode: 'words' },
-      { wordId: 'w2', rating: 'hard', mode: 'words' },
-      { wordId: 'w3', rating: 'again', mode: 'words' },
+      { wordId: 'w1', rating: 'good', mode: 'sentences' },
+      { wordId: 'w2', rating: 'again', mode: 'sentences' },
+      { wordId: 'w3', rating: 'again', mode: 'sentences' },
     ];
     expect(calculateSessionMetrics(reviews33).accuracy).toBe(33);
   });
@@ -194,7 +209,7 @@ describe('SessionSummary Component Markup', () => {
     expect(html).toContain('data-testid="metric-total"');
     expect(html).toContain('data-testid="metric-accuracy"');
     expect(html).toContain('data-testid="metric-needs-review"');
-    expect(html).toContain('50%');
+    expect(html).toContain('75%');
     expect(html).toContain('Reviewed');
     expect(html).toContain('Accuracy');
     expect(html).toContain('Needs Review');
@@ -243,22 +258,71 @@ describe('SessionSummary Component Markup', () => {
     expect(htmlEmpty).not.toContain('Words to review');
   });
 
-  it('renders Words to review with serif word, meaning, and Again/Hard rating', () => {
+  it('hides word meanings by default in Words to review and reveals them when toggled', () => {
     const w1 = makeWord('w1', 'ephemeral', 'Lasting for a very short time.');
     const w2 = makeWord('w2', 'lucid', 'Clear and easy to understand.', {
       level: 'B2',
       part_of_speech: 'adjective',
     });
 
+    const baseProps: SessionSummaryProps = {
+      reviews: [
+        { wordId: 'w1', rating: 'hard', mode: 'words' },
+        { wordId: 'w2', rating: 'again', mode: 'words' },
+        { wordId: 'w3', rating: 'good', mode: 'words' },
+      ],
+      mode: 'words',
+      folderName: 'Literary & Editorial',
+      missedWords: [w1, w2],
+      onDrillMissed: vi.fn(),
+      onPracticeAll: vi.fn(),
+      onToggleMode: vi.fn(),
+      onNavigateHome: vi.fn(),
+      onNavigateWords: vi.fn(),
+    };
+
+    const hiddenHtml = renderToStaticMarkup(<SessionSummary {...baseProps} />);
+
+    expect(hiddenHtml).toContain('Words to review');
+    expect(hiddenHtml).toContain('data-testid="btn-toggle-meanings"');
+    expect(hiddenHtml).toContain('Show meanings');
+    expect(hiddenHtml).toContain('aria-pressed="false"');
+    expect(hiddenHtml).toContain('ephemeral');
+    expect(hiddenHtml).not.toContain('Lasting for a very short time.');
+    expect(hiddenHtml).toContain('data-testid="missed-word-rating-w1"');
+    expect(hiddenHtml).toContain('Hard');
+    expect(hiddenHtml).toContain('lucid');
+    expect(hiddenHtml).not.toContain('Clear and easy to understand.');
+    expect(hiddenHtml).toContain('data-testid="missed-word-rating-w2"');
+    expect(hiddenHtml).toContain('Again');
+    expect(hiddenHtml).toContain('Review Flagged (2)');
+    expect(hiddenHtml).not.toContain('btn-toggle-missed-words');
+
+    const revealedHtml = renderToStaticMarkup(
+      <SessionSummary {...baseProps} defaultShowMeanings={true} />
+    );
+
+    expect(revealedHtml).toContain('Hide meanings');
+    expect(revealedHtml).toContain('aria-pressed="true"');
+    expect(revealedHtml).toContain('Lasting for a very short time.');
+    expect(revealedHtml).toContain('Clear and easy to understand.');
+  });
+
+  it('displays 100% accuracy, text-recall-hard accent, and Practice Hard Words (2) for Hard-only flagged sessions', () => {
+    const w1 = makeWord('w1', 'ephemeral', 'Lasting for a very short time.');
+    const w2 = makeWord('w2', 'ubiquitous', 'Present, appearing, or found everywhere.');
+
     const html = renderToStaticMarkup(
       <SessionSummary
         reviews={[
           { wordId: 'w1', rating: 'hard', mode: 'words' },
-          { wordId: 'w2', rating: 'again', mode: 'words' },
+          { wordId: 'w2', rating: 'hard', mode: 'words' },
           { wordId: 'w3', rating: 'good', mode: 'words' },
+          { wordId: 'w4', rating: 'good', mode: 'words' },
+          { wordId: 'w5', rating: 'good', mode: 'words' },
         ]}
         mode="words"
-        folderName="Literary & Editorial"
+        folderName="Core Vocabulary"
         missedWords={[w1, w2]}
         onDrillMissed={vi.fn()}
         onPracticeAll={vi.fn()}
@@ -268,16 +332,12 @@ describe('SessionSummary Component Markup', () => {
       />
     );
 
-    expect(html).toContain('Words to review');
-    expect(html).toContain('ephemeral');
-    expect(html).toContain('Lasting for a very short time.');
-    expect(html).toContain('data-testid="missed-word-rating-w1"');
-    expect(html).toContain('Hard');
-    expect(html).toContain('lucid');
-    expect(html).toContain('Clear and easy to understand.');
-    expect(html).toContain('data-testid="missed-word-rating-w2"');
-    expect(html).toContain('Again');
-    expect(html).not.toContain('btn-toggle-missed-words');
+    expect(html).toContain('100%');
+    expect(html).toContain('Practice Hard Words (2)');
+    expect(html).toMatch(/class="[^"]*text-recall-hard[^"]*" data-testid="metric-needs-review"/);
+    expect(html).not.toMatch(/class="[^"]*text-recall-again[^"]*" data-testid="metric-needs-review"/);
+    expect(html).not.toContain('Lasting for a very short time.');
+    expect(html).not.toContain('Present, appearing, or found everywhere.');
   });
 
   it('caps missed words to 5 items initially and reveals remaining items when expanded', () => {

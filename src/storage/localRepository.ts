@@ -24,6 +24,7 @@ import {
   indexedDbAdapter,
   LocalWordFolderRecord,
   LocalReviewHistoryRecord,
+  LocalSyncMetaRecord,
 } from './indexedDb';
 import { executeSmartMerge, normalizeTimestamp } from './smartMerge';
 
@@ -89,12 +90,107 @@ function clampNonDueResult(
   };
 }
 
+export const HARD_RECALL_RECONCILED_META_KEY = 'hard_recall_counters_reconciled_v1';
+
 /**
  * Autonomous Local Repository & Study Service.
  * Implements 100% offline, standalone client-side operations on native IndexedDB.
  */
 export class LocalRepository {
+  private reconciliationPromise: Promise<void> | null = null;
+
   constructor(private adapter: IndexedDbAdapter = indexedDbAdapter) {}
+
+  /**
+   * Ensures the one-time counter reconciliation pass has completed for this repository.
+   */
+  private async ensureHardRecallCountersReconciled(): Promise<void> {
+    if (!this.reconciliationPromise) {
+      this.reconciliationPromise = this.reconcileHardRecallCounters().catch((err) => {
+        this.reconciliationPromise = null;
+        throw err;
+      });
+    }
+    await this.reconciliationPromise;
+  }
+
+  /**
+   * One-time, schema-preserving counter reconciliation pass.
+   * Recomputes correct_count, wrong_count, and consecutive_correct on learning_states
+   * from review_history so historical Hard ratings are counted as recalled (rating !== 'again').
+   */
+  async reconcileHardRecallCounters(force = false): Promise<void> {
+    if (!force) {
+      const marker = await this.adapter.get<LocalSyncMetaRecord>(
+        'sync_meta',
+        HARD_RECALL_RECONCILED_META_KEY
+      );
+      if (marker?.value === true) {
+        return;
+      }
+    }
+
+    const [allHistory, allStates] = await Promise.all([
+      this.adapter.getAll<LocalReviewHistoryRecord>('review_history'),
+      this.adapter.getAll<LearningState>('learning_states'),
+    ]);
+
+    const historyByWord = new Map<string, LocalReviewHistoryRecord[]>();
+    for (const rev of allHistory) {
+      let list = historyByWord.get(rev.word_id);
+      if (!list) {
+        list = [];
+        historyByWord.set(rev.word_id, list);
+      }
+      list.push(rev);
+    }
+
+    const statesToUpdate: LearningState[] = [];
+    for (const state of allStates) {
+      const reviews = historyByWord.get(state.word_id);
+      if (!reviews || reviews.length === 0 || reviews.length !== state.review_count) {
+        continue;
+      }
+
+      reviews.sort((a, b) => a.reviewed_at.localeCompare(b.reviewed_at));
+
+      let correctCount = 0;
+      let wrongCount = 0;
+      let consecutiveCorrect = 0;
+      for (const rev of reviews) {
+        if (rev.rating !== 'again') {
+          correctCount++;
+          consecutiveCorrect++;
+        } else {
+          wrongCount++;
+          consecutiveCorrect = 0;
+        }
+      }
+
+      if (
+        state.correct_count !== correctCount ||
+        state.wrong_count !== wrongCount ||
+        state.consecutive_correct !== consecutiveCorrect
+      ) {
+        statesToUpdate.push({
+          ...state,
+          correct_count: correctCount,
+          wrong_count: wrongCount,
+          consecutive_correct: consecutiveCorrect,
+        });
+      }
+    }
+
+    if (statesToUpdate.length > 0) {
+      await this.adapter.putMany('learning_states', statesToUpdate);
+    }
+
+    await this.adapter.put<LocalSyncMetaRecord>('sync_meta', {
+      key: HARD_RECALL_RECONCILED_META_KEY,
+      value: true,
+      updated_at: new Date().toISOString(),
+    });
+  }
 
   /**
    * Generates the study queue according to SRS scheduling priorities:
@@ -130,6 +226,8 @@ export class LocalRepository {
         folderId = folderIdOrLimit;
       }
     }
+
+    await this.ensureHardRecallCountersReconciled();
 
     const nowIso = new Date().toISOString();
 
@@ -232,6 +330,8 @@ export class LocalRepository {
     rating: ReviewRating,
     mode: StudyMode = 'words'
   ): Promise<WordWithState> {
+    await this.ensureHardRecallCountersReconciled();
+
     const wordWithState = await this.getWordById(wordId);
     if (!wordWithState) {
       throw new Error(`Word not found: ${wordId}`);
@@ -251,7 +351,7 @@ export class LocalRepository {
       .sort((a, b) => a.reviewed_at.localeCompare(b.reviewed_at));
 
     // Update review counters
-    const isCorrect = rating === 'good' || rating === 'easy';
+    const isCorrect = rating !== 'again';
     const newReviewCount = currentState.review_count + 1;
     const newCorrectCount = currentState.correct_count + (isCorrect ? 1 : 0);
     const newWrongCount = currentState.wrong_count + (isCorrect ? 0 : 1);
@@ -367,6 +467,8 @@ export class LocalRepository {
     order?: 'asc' | 'desc';
     folderId?: string;
   }): Promise<WordWithState[]> {
+    await this.ensureHardRecallCountersReconciled();
+
     const [allWords, allStates, allWordFolders] = await Promise.all([
       this.adapter.getAll<Word>('words'),
       this.adapter.getAll<LearningState>('learning_states'),
@@ -460,6 +562,8 @@ export class LocalRepository {
    * Returns null if word does not exist or has been soft-deleted.
    */
   async getWordById(id: string): Promise<WordWithState | null> {
+    await this.ensureHardRecallCountersReconciled();
+
     const word = await this.adapter.get<Word>('words', id);
     if (!word || (word.deleted_at !== null && word.deleted_at !== undefined)) return null;
 
@@ -1125,6 +1229,8 @@ export class LocalRepository {
    * Computes comprehensive learning analytics matching server/services/home.ts.
    */
   async getDetailedStats(): Promise<DetailedStats> {
+    await this.ensureHardRecallCountersReconciled();
+
     const [allWords, allStates, allHistory, allWordFolders] = await Promise.all([
       this.adapter.getAll<Word>('words'),
       this.adapter.getAll<LearningState>('learning_states'),
@@ -1266,6 +1372,8 @@ export class LocalRepository {
    * Complete local database export structure.
    */
   async exportData(): Promise<ExportData> {
+    await this.ensureHardRecallCountersReconciled();
+
     const [words, learning_states, review_history, folders, word_folders] = await Promise.all([
       this.adapter.getAll<Word>('words'),
       this.adapter.getAll<LearningState>('learning_states'),
@@ -1383,6 +1491,9 @@ export class LocalRepository {
       this.adapter.putMany('folders', normalizedFolders),
       this.adapter.putMany('word_folders', normalizedWordFolders),
     ]);
+
+    this.reconciliationPromise = this.reconcileHardRecallCounters(true);
+    await this.reconciliationPromise;
   }
 
   /**

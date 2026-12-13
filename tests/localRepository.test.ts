@@ -1270,5 +1270,105 @@ describe('LocalRepository & Autonomous Client-Side Storage', () => {
       expect(wordRows).toHaveLength(5);
     });
   });
+
+  describe('Hard Recall Reclassification & One-Time Counter Reconciliation', () => {
+    it('increments correct_count on Hard without incrementing wrong_count and excludes 3x Hard word from difficultWords', async () => {
+      const word = await repo.createWord({
+        word: 'ephemeral',
+        meaning: 'lasting for a very short time',
+        level: 'C1',
+      });
+
+      const first = await repo.processReview(word.id, 'hard');
+      expect(first.learning_state.correct_count).toBe(1);
+      expect(first.learning_state.wrong_count).toBe(0);
+      expect(first.learning_state.consecutive_correct).toBe(1);
+      expect(first.learning_state.interval_step).toBe(0);
+      expect(first.learning_state.mastery).toBe(1);
+
+      await repo.processReview(word.id, 'hard');
+      const third = await repo.processReview(word.id, 'hard');
+      expect(third.learning_state.review_count).toBe(3);
+      expect(third.learning_state.correct_count).toBe(3);
+      expect(third.learning_state.wrong_count).toBe(0);
+      expect(third.learning_state.consecutive_correct).toBe(3);
+
+      const stats = await repo.getDetailedStats();
+      expect(stats.accuracy).toBe(100);
+      expect(stats.totalWrong).toBe(0);
+      expect(stats.difficultWords.map((w) => w.id)).not.toContain(word.id);
+    });
+
+    it('runs a one-time reconciliation pass from review_history on legacy IndexedDB states', async () => {
+      const word = await repo.createWord({
+        word: 'ubiquitous',
+        meaning: 'present everywhere',
+        level: 'B2',
+      });
+
+      // Seed legacy counters where Hard was treated as wrong
+      await adapter.put<LearningState>('learning_states', {
+        ...word.learning_state,
+        mastery: 1,
+        interval_step: 0,
+        review_count: 3,
+        correct_count: 0,
+        wrong_count: 3,
+        consecutive_correct: 0,
+      });
+
+      await adapter.putMany<LocalReviewHistoryRecord>('review_history', [
+        {
+          id: 'legacy-h1',
+          sync_id: 'sync-legacy-h1',
+          word_id: word.id,
+          rating: 'hard',
+          mode: 'words',
+          mastery_before: 0,
+          mastery_after: 1,
+          interval_step_before: 0,
+          interval_step_after: 0,
+          reviewed_at: '2025-01-01T10:00:00.000Z',
+        },
+        {
+          id: 'legacy-h2',
+          sync_id: 'sync-legacy-h2',
+          word_id: word.id,
+          rating: 'hard',
+          mode: 'words',
+          mastery_before: 1,
+          mastery_after: 1,
+          interval_step_before: 0,
+          interval_step_after: 0,
+          reviewed_at: '2025-01-02T10:00:00.000Z',
+        },
+        {
+          id: 'legacy-h3',
+          sync_id: 'sync-legacy-h3',
+          word_id: word.id,
+          rating: 'hard',
+          mode: 'words',
+          mastery_before: 1,
+          mastery_after: 1,
+          interval_step_before: 0,
+          interval_step_after: 0,
+          reviewed_at: '2025-01-03T10:00:00.000Z',
+        },
+      ]);
+
+      // Simulate app restart with a fresh LocalRepository instance on the same IndexedDB
+      const freshRepo = new LocalRepository(adapter);
+      const stats = await freshRepo.getDetailedStats();
+      expect(stats.accuracy).toBe(100);
+      expect(stats.totalCorrect).toBe(3);
+      expect(stats.totalWrong).toBe(0);
+      expect(stats.difficultWords).toHaveLength(0);
+
+      const reconciledWord = await freshRepo.getWordById(word.id);
+      expect(reconciledWord!.learning_state.correct_count).toBe(3);
+      expect(reconciledWord!.learning_state.wrong_count).toBe(0);
+      expect(reconciledWord!.learning_state.consecutive_correct).toBe(3);
+    });
+  });
 });
 

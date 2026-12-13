@@ -447,7 +447,7 @@ export function harmonizeWordLearningState(
   let consecutiveCorrect = 0;
   for (let i = sorted.length - 1; i >= 0; i--) {
     const rating = sorted[i].rating;
-    if (rating === 'good' || rating === 'easy') {
+    if (rating !== 'again') {
       consecutiveCorrect++;
     } else {
       break;
