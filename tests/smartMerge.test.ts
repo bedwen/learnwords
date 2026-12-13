@@ -1028,4 +1028,289 @@ describe('SyncBundle Integration & LocalRepository Roundtrip', () => {
     expect(state.correct_count).toBe(5);
     expect(state.wrong_count).toBe(1);
   });
+
+  describe('Delta-only persistence & pure delta collections', () => {
+    it('returns exact changed arrays from mergeWords/mergeFolders and addedRecords from mergeReviews', () => {
+      const localWords: Word[] = [
+        {
+          id: 'w1',
+          sync_id: 'sync-w1',
+          word: 'unchanged',
+          meaning: 'same',
+          level: 'A1',
+          created_at: '2026-01-01T00:00:00.000Z',
+          updated_at: 5000,
+          deleted_at: null,
+        },
+        {
+          id: 'w2',
+          sync_id: 'sync-w2',
+          word: 'to_update',
+          meaning: 'old',
+          level: 'A2',
+          created_at: '2026-01-01T00:00:00.000Z',
+          updated_at: 1000,
+          deleted_at: null,
+        },
+      ];
+      const incomingWords: Word[] = [
+        { ...localWords[0], updated_at: 4000 }, // Older -> ignored
+        { ...localWords[1], meaning: 'new', updated_at: 2000 }, // Newer -> updated
+        {
+          id: 'w3',
+          sync_id: 'sync-w3',
+          word: 'brand_new',
+          meaning: 'inserted',
+          level: 'B1',
+          created_at: '2026-01-02T00:00:00.000Z',
+          updated_at: 3000,
+          deleted_at: null,
+        },
+      ];
+
+      const wordRes = mergeWords(localWords, incomingWords);
+      expect(wordRes.merged).toHaveLength(3);
+      expect(wordRes.changed).toHaveLength(2);
+      expect(wordRes.changed.map((w) => w.id).sort()).toEqual(['w2', 'w3']);
+
+      const noChangeWordRes = mergeWords(localWords, [localWords[0], localWords[1]]);
+      expect(noChangeWordRes.changed).toHaveLength(0);
+
+      const localFolders: Folder[] = [
+        {
+          id: 'f1',
+          sync_id: 'sync-f1',
+          name: 'Keep',
+          color: '#3b82f6',
+          wordCount: 0,
+          created_at: '2026-01-01T00:00:00.000Z',
+          updated_at: 5000,
+          deleted_at: null,
+        },
+        {
+          id: 'f2',
+          sync_id: 'sync-f2',
+          name: 'Rename',
+          color: '#ef4444',
+          wordCount: 0,
+          created_at: '2026-01-01T00:00:00.000Z',
+          updated_at: 1000,
+          deleted_at: null,
+        },
+      ];
+      const folderRes = mergeFolders(localFolders, [
+        { ...localFolders[0], updated_at: 5000 },
+        { ...localFolders[1], name: 'Renamed', updated_at: 2000 },
+        {
+          id: 'f3',
+          sync_id: 'sync-f3',
+          name: 'New Folder',
+          color: '#10b981',
+          wordCount: 0,
+          created_at: '2026-01-02T00:00:00.000Z',
+          updated_at: 3000,
+          deleted_at: null,
+        },
+      ]);
+      expect(folderRes.merged).toHaveLength(3);
+      expect(folderRes.changed).toHaveLength(2);
+      expect(folderRes.changed.map((f) => f.id).sort()).toEqual(['f2', 'f3']);
+
+      const localReviews: LocalReviewHistoryRecord[] = [
+        {
+          id: 'r1',
+          sync_id: 'sync-r1',
+          word_id: 'w1',
+          rating: 'good',
+          mode: 'words',
+          mastery_before: 0,
+          mastery_after: 1,
+          interval_step_before: 0,
+          interval_step_after: 1,
+          reviewed_at: '2026-01-01T10:00:00.000Z',
+        },
+      ];
+      const reviewRes = mergeReviews(localReviews, [
+        { ...localReviews[0], id: 'r1-dup' },
+        {
+          id: 'r2',
+          sync_id: 'sync-r2',
+          word_id: 'w2',
+          rating: 'easy',
+          mastery_before: 0,
+          mastery_after: 2,
+          interval_step_before: 0,
+          interval_step_after: 2,
+          reviewed_at: '2026-01-02T10:00:00.000Z',
+        },
+      ]);
+      expect(reviewRes.merged).toHaveLength(2);
+      expect(reviewRes.added).toBe(1);
+      expect(reviewRes.addedRecords).toHaveLength(1);
+      expect(reviewRes.addedRecords[0].sync_id).toBe('sync-r2');
+      expect(reviewRes.addedRecords[0].mode).toBe('words');
+    });
+
+    it('executes 0 putMany writes across all 5 entity stores on a 0-change sync and updates only sync_meta', async () => {
+      const folder = await repoA.createFolder('Core', '#3b82f6');
+      for (let i = 0; i < 10; i++) {
+        const w = await repoA.createWord({
+          word: `vocab_${i}`,
+          meaning: `meaning_${i}`,
+          level: 'B1',
+          folderIds: [folder.id],
+        });
+        await repoA.processReview(w.id, 'good');
+      }
+
+      const identicalBundle = await repoA.exportSyncBundle();
+
+      const putManySpy = vi.spyOn(adapterA, 'putMany');
+      const putSpy = vi.spyOn(adapterA, 'put');
+      const deleteSpy = vi.spyOn(adapterA, 'delete');
+
+      try {
+        const result = await executeSmartMerge(adapterA, identicalBundle);
+        expect(result.success).toBe(true);
+        expect(result.wordsAdded).toBe(0);
+        expect(result.wordsUpdated).toBe(0);
+        expect(result.reviewsMerged).toBe(0);
+
+        expect(putManySpy).not.toHaveBeenCalled();
+        expect(deleteSpy).not.toHaveBeenCalled();
+        expect(putSpy).toHaveBeenCalledTimes(1);
+        expect(putSpy).toHaveBeenCalledWith(
+          'sync_meta',
+          expect.objectContaining({ key: 'last_sync_at' })
+        );
+      } finally {
+        putManySpy.mockRestore();
+        putSpy.mockRestore();
+        deleteSpy.mockRestore();
+      }
+    });
+
+    it('writes only the 1 changed word, 1 new review, and 1 affected learning state on an incremental sync', async () => {
+      const folder = await repoA.createFolder('Deck', '#6366f1');
+      const createdWords: Word[] = [];
+      for (let i = 0; i < 20; i++) {
+        const w = await repoA.createWord({
+          word: `item_${i}`,
+          meaning: `meaning_${i}`,
+          level: 'B2',
+          folderIds: [folder.id],
+        });
+        createdWords.push(w);
+        await repoA.processReview(w.id, 'good');
+      }
+
+      const bundle = await repoA.exportSyncBundle();
+      const targetWord = bundle.words[0];
+      const deltaBundle: SyncBundle = {
+        ...bundle,
+        words: bundle.words.map((w) =>
+          w.id === targetWord.id
+            ? { ...w, meaning: 'updated_meaning', updated_at: w.updated_at + 10_000 }
+            : w
+        ),
+        review_history: [
+          ...bundle.review_history,
+          {
+            id: 'rev-inc-1',
+            sync_id: 'sync-rev-inc-1',
+            word_id: targetWord.id,
+            rating: 'easy',
+            mode: 'words',
+            mastery_before: 1,
+            mastery_after: 2,
+            interval_step_before: 1,
+            interval_step_after: 3,
+            reviewed_at: '2026-12-01T12:00:00.000Z',
+          },
+        ],
+      };
+
+      const writtenByStore = new Map<string, number>();
+      const putManySpy = vi.spyOn(adapterA, 'putMany').mockImplementation(async function (
+        this: IndexedDbAdapter,
+        storeName,
+        values
+      ) {
+        writtenByStore.set(storeName, (writtenByStore.get(storeName) || 0) + values.length);
+        return IndexedDbAdapter.prototype.putMany.call(this, storeName, values);
+      });
+
+      try {
+        const result = await executeSmartMerge(adapterA, deltaBundle);
+        expect(result.wordsUpdated).toBe(1);
+        expect(result.reviewsMerged).toBe(1);
+
+        expect(writtenByStore.get('words')).toBe(1);
+        expect(writtenByStore.get('review_history')).toBe(1);
+        expect(writtenByStore.get('learning_states')).toBe(1);
+        expect(writtenByStore.get('folders')).toBeUndefined();
+        expect(writtenByStore.get('word_folders')).toBeUndefined();
+      } finally {
+        putManySpy.mockRestore();
+      }
+    });
+
+    it('adds only new word_folders links and deletes only stale links on folder reassignment', async () => {
+      const f1 = await repoA.createFolder('Folder 1', '#3b82f6');
+      const f2 = await repoA.createFolder('Folder 2', '#10b981');
+      const w1 = await repoA.createWord({
+        word: 'steady',
+        meaning: 'stays in f1',
+        level: 'A2',
+        folderIds: [f1.id],
+      });
+      const w2 = await repoA.createWord({
+        word: 'mover',
+        meaning: 'moves from f1 to f2',
+        level: 'B1',
+        folderIds: [f1.id],
+      });
+
+      const bundle = await repoA.exportSyncBundle();
+      const updatedBundle: SyncBundle = {
+        ...bundle,
+        words: bundle.words.map((w) =>
+          w.id === w2.id ? { ...w, updated_at: w.updated_at + 10_000 } : w
+        ),
+        word_folders: [
+          { word_id: w1.id, folder_id: f1.id },
+          { word_id: w2.id, folder_id: f2.id },
+        ],
+      };
+
+      const writtenWf: any[] = [];
+      const deletedWf: any[] = [];
+      const putManySpy = vi.spyOn(adapterA, 'putMany').mockImplementation(async function (
+        this: IndexedDbAdapter,
+        storeName,
+        values
+      ) {
+        if (storeName === 'word_folders') writtenWf.push(...values);
+        return IndexedDbAdapter.prototype.putMany.call(this, storeName, values);
+      });
+      const deleteSpy = vi.spyOn(adapterA, 'delete').mockImplementation(async function (
+        this: IndexedDbAdapter,
+        storeName,
+        key
+      ) {
+        if (storeName === 'word_folders') deletedWf.push(key);
+        return IndexedDbAdapter.prototype.delete.call(this, storeName, key);
+      });
+
+      try {
+        await executeSmartMerge(adapterA, updatedBundle);
+        expect(writtenWf).toHaveLength(1);
+        expect(writtenWf[0]).toMatchObject({ word_id: w2.id, folder_id: f2.id });
+        expect(deletedWf).toEqual([`${w2.id}_${f1.id}`]);
+      } finally {
+        putManySpy.mockRestore();
+        deleteSpy.mockRestore();
+      }
+    });
+  });
 });

@@ -495,6 +495,235 @@ describe('LAN Peer Sync & Smart Merge', () => {
       const mismatchedRow = db.prepare('SELECT * FROM learning_states WHERE word_id = ?').get(mismatchedWord.id) as any;
       expect(mismatchedRow.review_count).toBe(1);
     });
+
+    it('assembles serverBundle in memory without a second exportSyncBundle call and matches exportSyncBundle exactly', () => {
+      const f1 = FolderService.createFolder('Alpha', '#3b82f6');
+      const f2 = FolderService.createFolder('Beta', '#10b981');
+      const w1 = WordService.createWord({
+        word: 'alpha_word',
+        meaning: 'first word',
+        level: 'A2',
+        part_of_speech: 'noun',
+        folderIds: [f1.id],
+      });
+      const w2 = WordService.createWord({
+        word: 'beta_word',
+        meaning: 'second word',
+        level: 'B1',
+        folderIds: [f1.id, f2.id],
+      });
+      StudyService.processReview(w1.id, 'good');
+
+      const incomingBundle: SyncBundle = {
+        version: 1,
+        deviceId: 'remote-mobile',
+        exportedAt: new Date().toISOString(),
+        words: [
+          {
+            id: w1.id,
+            sync_id: w1.sync_id,
+            word: 'alpha_word',
+            meaning: 'first word updated',
+            level: 'B2',
+            part_of_speech: '',
+            example_sentence: 'An alpha example.',
+            created_at: w1.created_at,
+            updated_at: Date.now() + 10_000,
+            deleted_at: null,
+          },
+          {
+            id: 'remote-w3',
+            sync_id: 'sync-remote-w3',
+            word: 'gamma_word',
+            meaning: 'third word',
+            level: 'C1',
+            created_at: '2025-01-01T00:00:00.000Z',
+            updated_at: Date.now() + 5_000,
+            deleted_at: null,
+          },
+        ],
+        folders: [
+          {
+            id: f2.id,
+            sync_id: f2.sync_id,
+            name: f2.name,
+            color: f2.color,
+            wordCount: 99, // Must be normalized to 0 in serverBundle
+            created_at: f2.created_at,
+            updated_at: Date.now() + 10_000,
+            deleted_at: Date.now() + 10_000,
+          },
+          {
+            id: 'remote-f3',
+            sync_id: 'sync-remote-f3',
+            name: 'Gamma Folder',
+            color: '',
+            wordCount: 5,
+            created_at: '2025-01-01T00:00:00.000Z',
+            updated_at: Date.now() + 5_000,
+            deleted_at: null,
+          },
+        ],
+        word_folders: [
+          { word_id: w1.id, folder_id: 'remote-f3' },
+          { word_id: 'remote-w3', folder_id: 'remote-f3' },
+          { word_id: w2.id, folder_id: f2.id }, // Deleted folder -> filtered out
+        ],
+        review_history: [
+          {
+            id: 'rev-early',
+            sync_id: 'sync-rev-early',
+            word_id: 'remote-w3',
+            rating: 'good',
+            mastery_before: 0,
+            mastery_after: 1,
+            interval_step_before: 0,
+            interval_step_after: 1,
+            reviewed_at: '2025-02-01T10:00:00.000Z',
+          },
+          {
+            id: 'rev-sent',
+            sync_id: 'sync-rev-sent',
+            word_id: w1.id,
+            rating: 'easy',
+            mode: 'sentences',
+            mastery_before: 0,
+            mastery_after: 2,
+            interval_step_before: 0,
+            interval_step_after: 2,
+            reviewed_at: '2026-11-01T10:00:00.000Z',
+          },
+        ],
+      };
+
+      const exportSpy = vi.spyOn(SyncService, 'exportSyncBundle');
+      let serverBundle: SyncBundle;
+      try {
+        ({ serverBundle } = SyncService.mergeSyncBundle(incomingBundle));
+        // Must only be called once (initial local read), never a second time after commit
+        expect(exportSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        exportSpy.mockRestore();
+      }
+
+      const freshExport = SyncService.exportSyncBundle();
+      expect({ ...serverBundle, exportedAt: '' }).toEqual({
+        ...freshExport,
+        exportedAt: '',
+      });
+    });
+
+    it('executes 0 SQLite write statements on a 0-change sync and only delta writes on incremental sync', () => {
+      const f1 = FolderService.createFolder('Core', '#3b82f6');
+      const f2 = FolderService.createFolder('Extra', '#10b981');
+      const words = [];
+      for (let i = 0; i < 30; i++) {
+        const w = WordService.createWord({
+          word: `word_${i}`,
+          meaning: `meaning_${i}`,
+          level: 'B1',
+          folderIds: [f1.id],
+        });
+        StudyService.processReview(w.id, 'good');
+        words.push(w);
+      }
+
+      // Set custom sentence_* fields on an untouched word
+      const untouchedWord = words[1];
+      db.prepare(`
+        UPDATE learning_states
+        SET sentence_mastery = 4,
+            sentence_interval_step = 5,
+            sentence_next_review = '2027-01-01T00:00:00.000Z',
+            sentence_last_reviewed = '2026-06-01T00:00:00.000Z'
+        WHERE word_id = ?
+      `).run(untouchedWord.id);
+
+      const countWriteRuns = (fn: () => void): number => {
+        let writeCount = 0;
+        const origPrepare = db.prepare.bind(db);
+        const spy = vi.spyOn(db, 'prepare').mockImplementation(((sql: string) => {
+          const stmt = origPrepare(sql);
+          const trimmed = sql.trim().toUpperCase();
+          if (
+            trimmed.startsWith('INSERT') ||
+            trimmed.startsWith('UPDATE') ||
+            trimmed.startsWith('DELETE')
+          ) {
+            const origRun = stmt.run.bind(stmt);
+            stmt.run = ((...args: any[]) => {
+              writeCount++;
+              return origRun(...args);
+            }) as typeof stmt.run;
+          }
+          return stmt;
+        }) as typeof db.prepare);
+
+        try {
+          fn();
+        } finally {
+          spy.mockRestore();
+        }
+        return writeCount;
+      };
+
+      // 1. 0-change sync must execute 0 SQLite writes
+      const identicalBundle = SyncService.exportSyncBundle();
+      const zeroChangeWrites = countWriteRuns(() => {
+        const { result } = SyncService.mergeSyncBundle(identicalBundle);
+        expect(result.wordsAdded).toBe(0);
+        expect(result.wordsUpdated).toBe(0);
+        expect(result.reviewsMerged).toBe(0);
+      });
+      expect(zeroChangeWrites).toBe(0);
+
+      // 2. Incremental sync: 1 updated word, 1 new review, 1 folder reassignment (f1 -> f2)
+      const targetWord = words[0];
+      const deltaBundle: SyncBundle = {
+        ...identicalBundle,
+        words: identicalBundle.words.map((w) =>
+          w.id === targetWord.id
+            ? { ...w, meaning: 'updated_meaning', updated_at: w.updated_at + 10_000 }
+            : w
+        ),
+        word_folders: identicalBundle.word_folders.map((wf) =>
+          wf.word_id === targetWord.id ? { word_id: targetWord.id, folder_id: f2.id } : wf
+        ),
+        review_history: [
+          ...identicalBundle.review_history,
+          {
+            id: 'rev-delta-1',
+            sync_id: 'sync-rev-delta-1',
+            word_id: targetWord.id,
+            rating: 'easy',
+            mode: 'words',
+            mastery_before: 1,
+            mastery_after: 2,
+            interval_step_before: 1,
+            interval_step_after: 3,
+            reviewed_at: '2026-12-01T10:00:00.000Z',
+          },
+        ],
+      };
+
+      const incrementalWrites = countWriteRuns(() => {
+        const { result } = SyncService.mergeSyncBundle(deltaBundle);
+        expect(result.wordsUpdated).toBe(1);
+        expect(result.reviewsMerged).toBe(1);
+      });
+
+      // Exact delta: 1 word upsert + 1 review insert + 1 wf delete + 1 wf insert + 1 learning_state upsert = 5
+      expect(incrementalWrites).toBe(5);
+
+      // Untouched word's sentence_* columns must remain intact
+      const untouchedState = db
+        .prepare('SELECT * FROM learning_states WHERE word_id = ?')
+        .get(untouchedWord.id) as any;
+      expect(untouchedState.sentence_mastery).toBe(4);
+      expect(untouchedState.sentence_interval_step).toBe(5);
+      expect(untouchedState.sentence_next_review).toBe('2027-01-01T00:00:00.000Z');
+      expect(untouchedState.sentence_last_reviewed).toBe('2026-06-01T00:00:00.000Z');
+    });
   });
 
   describe('HTTP Sync Routes (/api/sync)', () => {

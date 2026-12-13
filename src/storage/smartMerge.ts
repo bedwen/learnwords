@@ -59,6 +59,7 @@ export function mergeWords(
   incomingWords: Word[]
 ): {
   merged: Word[];
+  changed: Word[];
   added: number;
   updated: number;
   deleted: number;
@@ -66,6 +67,7 @@ export function mergeWords(
   const localBySyncId = new Map<string, Word>();
   const localByText = new Map<string, Word>();
   const mergedMap = new Map<string, Word>();
+  const changedMap = new Map<string, Word>();
 
   for (const word of localWords) {
     if (word.sync_id) {
@@ -98,6 +100,7 @@ export function mergeWords(
         deleted_at: isIncomingDeleted ? normalizeTimestamp(incoming.deleted_at) : null,
       };
       mergedMap.set(newWord.id, newWord);
+      changedMap.set(newWord.id, newWord);
       localBySyncId.set(newWord.sync_id, newWord);
       localByText.set(newWord.word.toLowerCase().trim(), newWord);
 
@@ -128,6 +131,7 @@ export function mergeWords(
         };
 
         mergedMap.set(matched.id, mergedWord);
+        changedMap.set(matched.id, mergedWord);
         localBySyncId.set(mergedWord.sync_id, mergedWord);
         localByText.set(mergedWord.word.toLowerCase().trim(), mergedWord);
 
@@ -142,6 +146,7 @@ export function mergeWords(
 
   return {
     merged: Array.from(mergedMap.values()),
+    changed: Array.from(changedMap.values()),
     added,
     updated,
     deleted,
@@ -156,6 +161,7 @@ export function mergeFolders(
   incomingFolders: Folder[]
 ): {
   merged: Folder[];
+  changed: Folder[];
   added: number;
   updated: number;
   deleted: number;
@@ -163,6 +169,7 @@ export function mergeFolders(
   const localBySyncId = new Map<string, Folder>();
   const localByName = new Map<string, Folder>();
   const mergedMap = new Map<string, Folder>();
+  const changedMap = new Map<string, Folder>();
 
   for (const folder of localFolders) {
     if (folder.sync_id) {
@@ -193,6 +200,7 @@ export function mergeFolders(
         deleted_at: isIncomingDeleted ? normalizeTimestamp(incoming.deleted_at) : null,
       };
       mergedMap.set(newFolder.id, newFolder);
+      changedMap.set(newFolder.id, newFolder);
       localBySyncId.set(newFolder.sync_id, newFolder);
       localByName.set(newFolder.name.toLowerCase().trim(), newFolder);
 
@@ -216,6 +224,7 @@ export function mergeFolders(
         };
 
         mergedMap.set(matched.id, mergedFolder);
+        changedMap.set(matched.id, mergedFolder);
         localBySyncId.set(mergedFolder.sync_id, mergedFolder);
         localByName.set(mergedFolder.name.toLowerCase().trim(), mergedFolder);
 
@@ -230,6 +239,7 @@ export function mergeFolders(
 
   return {
     merged: Array.from(mergedMap.values()),
+    changed: Array.from(changedMap.values()),
     added,
     updated,
     deleted,
@@ -249,12 +259,14 @@ export function mergeReviews(
   incomingReviews: LocalReviewHistoryRecord[]
 ): {
   merged: LocalReviewHistoryRecord[];
+  addedRecords: LocalReviewHistoryRecord[];
   added: number;
   affectedWordIds: Set<string>;
 } {
   const existingSyncIds = new Set<string>();
   const existingKeys = new Set<string>();
   const merged: LocalReviewHistoryRecord[] = [];
+  const addedRecords: LocalReviewHistoryRecord[] = [];
   const affectedWordIds = new Set<string>();
 
   for (const r of localReviews) {
@@ -285,18 +297,21 @@ export function mergeReviews(
     existingSyncIds.add(reviewSyncId);
     existingKeys.add(key);
 
-    merged.push({
+    const addedRecord: LocalReviewHistoryRecord = {
       ...r,
       id: r.id || generateSyncId(),
       sync_id: reviewSyncId,
       mode,
-    });
+    };
+    merged.push(addedRecord);
+    addedRecords.push(addedRecord);
     affectedWordIds.add(r.word_id);
     added++;
   }
 
   return {
     merged,
+    addedRecords,
     added,
     affectedWordIds,
   };
@@ -585,6 +600,7 @@ export async function executeSmartMerge(
   );
 
   const filteredReviews = reviewMerge.merged.filter((r) => validWordIds.has(r.word_id));
+  const addedValidReviews = reviewMerge.addedRecords.filter((r) => validWordIds.has(r.word_id));
 
   // 8. Harmonize learning states only for dirty, missing, or count-mismatched words
   const reviewsByWord = new Map<string, LocalReviewHistoryRecord[]>();
@@ -602,7 +618,7 @@ export async function executeSmartMerge(
     localStateMap.set(s.word_id, s);
   }
 
-  const harmonizedStates: LearningState[] = [];
+  const dirtyStates: LearningState[] = [];
   for (const word of wordMerge.merged) {
     const existingState = localStateMap.get(word.id);
     const wordReviews = reviewsByWord.get(word.id) || [];
@@ -611,43 +627,60 @@ export async function executeSmartMerge(
       reviewMerge.affectedWordIds.has(word.id) ||
       existingState.review_count !== wordReviews.length
     ) {
-      harmonizedStates.push(
+      dirtyStates.push(
         harmonizeWordLearningState(word, existingState, wordReviews)
       );
-    } else {
-      harmonizedStates.push(existingState);
     }
   }
 
-  // Ensure stale word_folders and orphaned reviews are removed from IndexedDB
-  const validWfKeySet = new Set(
-    filteredWordFolders.map((wf) => `${wf.word_id}_${wf.folder_id}`)
+  // Compute exact word_folders additions/removals and orphaned review deletions
+  const localWfKeySet = new Set(
+    localWordFolders.map((wf) => `${wf.word_id}\0${wf.folder_id}`)
   );
+  const validWfKeySet = new Set(
+    filteredWordFolders.map((wf) => `${wf.word_id}\0${wf.folder_id}`)
+  );
+
+  const wordFoldersToAdd: LocalWordFolderRecord[] = filteredWordFolders
+    .filter((wf) => !localWfKeySet.has(`${wf.word_id}\0${wf.folder_id}`))
+    .map((wf) => ({
+      id: wf.id || `${wf.word_id}_${wf.folder_id}`,
+      word_id: wf.word_id,
+      folder_id: wf.folder_id,
+    }));
+
   const staleWordFolderDeletions = localWordFolders
-    .filter((wf) => !validWfKeySet.has(`${wf.word_id}_${wf.folder_id}`))
+    .filter((wf) => !validWfKeySet.has(`${wf.word_id}\0${wf.folder_id}`))
     .map((wf) => adapter.delete('word_folders', wf.id || `${wf.word_id}_${wf.folder_id}`));
 
   const staleReviewDeletions = localReviews
     .filter((r) => !validWordIds.has(r.word_id))
     .map((r) => adapter.delete('review_history', r.id));
 
-  // 9. Commit changes atomically into IndexedDB
-  await Promise.all([
+  // 9. Commit only delta changes into IndexedDB
+  const writes: Promise<void>[] = [
     ...staleWordFolderDeletions,
     ...staleReviewDeletions,
-    adapter.putMany('words', wordMerge.merged),
-    adapter.putMany('folders', folderMerge.merged),
-    adapter.putMany('review_history', filteredReviews),
-    adapter.putMany(
-      'word_folders',
-      filteredWordFolders.map((wf) => ({
-        id: wf.id || `${wf.word_id}_${wf.folder_id}`,
-        word_id: wf.word_id,
-        folder_id: wf.folder_id,
-      }))
-    ),
-    adapter.putMany('learning_states', harmonizedStates),
-  ]);
+  ];
+  if (wordMerge.changed.length > 0) {
+    writes.push(adapter.putMany('words', wordMerge.changed));
+  }
+  if (folderMerge.changed.length > 0) {
+    writes.push(adapter.putMany('folders', folderMerge.changed));
+  }
+  if (addedValidReviews.length > 0) {
+    writes.push(adapter.putMany('review_history', addedValidReviews));
+  }
+  if (wordFoldersToAdd.length > 0) {
+    writes.push(adapter.putMany('word_folders', wordFoldersToAdd));
+  }
+  if (dirtyStates.length > 0) {
+    writes.push(adapter.putMany('learning_states', dirtyStates));
+  }
+
+  if (writes.length > 0) {
+    await Promise.all(writes);
+  }
 
   const nowIso = new Date().toISOString();
   await adapter.put<LocalSyncMetaRecord>('sync_meta', {
