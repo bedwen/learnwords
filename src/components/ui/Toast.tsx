@@ -35,14 +35,28 @@ export function ToastContainer({ toasts, onDismiss, isStudyRoute = false }: Toas
             <span className={`h-2 w-2 shrink-0 rounded-full ${indicatorClass[toast.type]}`} aria-hidden="true" />
             <span className="break-words">{toast.message}</span>
           </div>
-          <button
-            type="button"
-            onClick={() => onDismiss(toast.id)}
-            className="shrink-0 inline-flex items-center justify-center h-11 w-11 md:h-8 md:w-8 -mr-2 md:-mr-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors text-lg leading-none touch-manipulation"
-            aria-label="Dismiss notification"
-          >
-            ×
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {toast.action && (
+              <button
+                type="button"
+                onClick={() => {
+                  onDismiss(toast.id);
+                  toast.action?.onClick();
+                }}
+                className="inline-flex items-center justify-center min-h-[44px] md:min-h-[32px] px-3 rounded-lg text-xs font-semibold text-primary hover:bg-accent/70 active:bg-accent transition-colors touch-manipulation cursor-pointer"
+              >
+                {toast.action.label}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onDismiss(toast.id)}
+              className="shrink-0 inline-flex items-center justify-center h-11 w-11 md:h-8 md:w-8 -mr-2 md:-mr-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors text-lg leading-none touch-manipulation"
+              aria-label="Dismiss notification"
+            >
+              ×
+            </button>
+          </div>
         </div>
       ))}
     </div>

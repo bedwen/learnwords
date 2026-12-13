@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { ToastContainer } from '../src/components/ui/Toast';
-import { ToastProvider, useToast, TOAST_DURATION_MS } from '../src/context/ToastContext';
+import { ToastProvider, useToast, TOAST_DURATION_MS, TOAST_ACTION_DURATION_MS } from '../src/context/ToastContext';
 import { ErrorBoundary, ErrorFallback } from '../src/components/ui/ErrorBoundary';
 
 describe('ToastContainer', () => {
@@ -35,6 +35,26 @@ describe('ToastContainer', () => {
     expect(html.match(/aria-label="Dismiss notification"/g)).toHaveLength(3);
   });
 
+  it('renders an optional action button alongside the dismiss button when toast.action is provided', () => {
+    const html = renderToStaticMarkup(
+      <ToastContainer
+        toasts={[
+          {
+            id: 1,
+            type: 'success',
+            message: '"ephemeral" moved to Trash.',
+            action: { label: 'Undo', onClick: () => {} },
+          },
+        ]}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(html).toContain('&quot;ephemeral&quot; moved to Trash.');
+    expect(html).toContain('>Undo<');
+    expect(html).toContain('min-h-[44px]');
+    expect(html).toContain('aria-label="Dismiss notification"');
+  });
+
   it('anchors toasts below the mobile study top bar when isStudyRoute is true while keeping desktop bottom-right placement', () => {
     const html = renderToStaticMarkup(
       <ToastContainer
@@ -51,8 +71,9 @@ describe('ToastContainer', () => {
 });
 
 describe('ToastProvider / useToast', () => {
-  it('uses a 3.5 second auto-dismiss duration', () => {
+  it('uses a 3.5 second default duration and 5 second duration for toasts with an action', () => {
     expect(TOAST_DURATION_MS).toBe(3500);
+    expect(TOAST_ACTION_DURATION_MS).toBe(5000);
   });
 
   it('exposes success, error and info helpers inside the provider', () => {

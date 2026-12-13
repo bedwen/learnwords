@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { ChevronDown, MessageSquareText } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { ChevronDown, Folder as FolderIcon, MessageSquareText } from 'lucide-react';
 import { Input } from '../ui/Input';
 import { Textarea } from '../ui/Textarea';
 import { Select } from '../ui/Select';
@@ -8,18 +8,22 @@ import { WordWithState, CEFRLevel, Folder } from '../../types';
 import { getFolders } from '../../api/folders';
 import { isSentencePracticeReady } from './WordsTable';
 
+export interface WordFormSubmitOptions {
+  keepOpen?: boolean;
+}
+
 interface WordFormProps {
   initialData?: WordWithState;
-  onSubmit: (data: any) => Promise<void>;
+  folders?: Folder[];
+  onSubmit: (data: any, options?: WordFormSubmitOptions) => Promise<void>;
   onCancel: () => void;
   preSelectedFolderIds?: string[];
 }
 
 export function hasOptionalWordDetails(
   word?: WordWithState,
-  preSelectedFolderIds?: string[]
+  _preSelectedFolderIds?: string[]
 ): boolean {
-  if (preSelectedFolderIds && preSelectedFolderIds.length > 0) return true;
   if (!word) return false;
   return Boolean(
     word.part_of_speech?.trim() ||
@@ -30,12 +34,21 @@ export function hasOptionalWordDetails(
   );
 }
 
-export function WordForm({ initialData, onSubmit, onCancel, preSelectedFolderIds }: WordFormProps) {
+export function WordForm({
+  initialData,
+  folders: foldersProp,
+  onSubmit,
+  onCancel,
+  preSelectedFolderIds,
+}: WordFormProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showMoreDetails, setShowMoreDetails] = useState(() =>
     hasOptionalWordDetails(initialData, preSelectedFolderIds)
   );
+
+  const wordInputRef = useRef<HTMLInputElement>(null);
+  const submitModeRef = useRef<'close' | 'addAnother'>('close');
 
   const [word, setWord] = useState(initialData?.word || '');
   const [meaning, setMeaning] = useState(initialData?.meaning || '');
@@ -46,16 +59,26 @@ export function WordForm({ initialData, onSubmit, onCancel, preSelectedFolderIds
   const [notes, setNotes] = useState(initialData?.notes || '');
 
   // Folder selection
-  const [folders, setFolders] = useState<Folder[]>([]);
+  const [fetchedFolders, setFetchedFolders] = useState<Folder[]>([]);
+  const folders = foldersProp ?? fetchedFolders;
   const [selectedFolderIds, setSelectedFolderIds] = useState<string[]>(
     initialData?.folderIds || preSelectedFolderIds || []
   );
 
   useEffect(() => {
-    getFolders()
-      .then(data => setFolders(data.folders))
-      .catch(console.error);
+    wordInputRef.current?.focus();
   }, []);
+
+  useEffect(() => {
+    if (foldersProp !== undefined) return;
+    getFolders()
+      .then(data => setFetchedFolders(data.folders))
+      .catch(console.error);
+  }, [foldersProp]);
+
+  const selectedFolderNames = selectedFolderIds
+    .map((id) => folders.find((f) => f.id === id)?.name)
+    .filter((name): name is string => Boolean(name));
 
   const toggleFolder = (folderId: string) => {
     setSelectedFolderIds(prev =>
@@ -67,6 +90,8 @@ export function WordForm({ initialData, onSubmit, onCancel, preSelectedFolderIds
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const keepOpen = !initialData && submitModeRef.current === 'addAnother';
+    submitModeRef.current = 'close';
     setError(null);
     setLoading(true);
 
@@ -81,7 +106,19 @@ export function WordForm({ initialData, onSubmit, onCancel, preSelectedFolderIds
         notes: notes || null,
         folderIds: selectedFolderIds,
       };
-      await onSubmit(payload);
+      await onSubmit(payload, keepOpen ? { keepOpen: true } : undefined);
+      if (keepOpen) {
+        setWord('');
+        setMeaning('');
+        setPartOfSpeech('');
+        setExampleSentence('');
+        setExampleTranslation('');
+        setNotes('');
+        setLoading(false);
+        requestAnimationFrame(() => {
+          wordInputRef.current?.focus();
+        });
+      }
     } catch (err: any) {
       setError(err.message || 'An error occurred');
       setLoading(false);
@@ -97,7 +134,21 @@ export function WordForm({ initialData, onSubmit, onCancel, preSelectedFolderIds
           </div>
         )}
 
+        {!initialData && selectedFolderNames.length > 0 && (
+          <p
+            data-testid="word-form-folder-context"
+            className="flex items-center gap-1.5 text-xs text-muted-foreground"
+          >
+            <FolderIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Adding to:</span>
+            <span className="font-medium text-foreground truncate">
+              {selectedFolderNames.join(', ')}
+            </span>
+          </p>
+        )}
+
         <Input
+          ref={wordInputRef}
           label="Word"
           value={word}
           onChange={(e) => setWord(e.target.value)}
@@ -260,12 +311,37 @@ export function WordForm({ initialData, onSubmit, onCancel, preSelectedFolderIds
 
       <div
         data-testid="word-form-footer"
-        className="shrink-0 flex justify-end gap-3 px-5 sm:px-6 pt-3.5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-5 border-t border-border bg-card"
+        className="shrink-0 flex flex-wrap items-center justify-end gap-2 sm:gap-3 px-5 sm:px-6 pt-3.5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-5 border-t border-border bg-card"
       >
-        <Button type="button" variant="secondary" onClick={onCancel}>
+        <Button
+          type="button"
+          variant={initialData ? 'secondary' : 'ghost'}
+          onClick={onCancel}
+          className="px-3 sm:px-4 text-muted-foreground hover:text-foreground"
+        >
           Cancel
         </Button>
-        <Button type="submit" disabled={loading}>
+        {!initialData && (
+          <Button
+            type="submit"
+            variant="secondary"
+            disabled={loading}
+            onClick={() => {
+              submitModeRef.current = 'addAnother';
+            }}
+            className="px-3 sm:px-4"
+          >
+            Save &amp; Add Another
+          </Button>
+        )}
+        <Button
+          type="submit"
+          disabled={loading}
+          onClick={() => {
+            submitModeRef.current = 'close';
+          }}
+          className="px-4"
+        >
           {loading ? 'Saving...' : 'Save'}
         </Button>
       </div>

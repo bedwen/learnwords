@@ -6,6 +6,7 @@ import { FolderGrid } from '../src/components/words/FolderGrid';
 import { WordsFilterBar } from '../src/components/words/WordsFilterBar';
 import { WordForm, hasOptionalWordDetails } from '../src/components/words/WordForm';
 import { WordsTable, isSentencePracticeReady } from '../src/components/words/WordsTable';
+import { BatchActionBar } from '../src/components/words/BatchActionBar';
 import { Folder, WordWithState } from '../src/types';
 
 function makeWord(overrides: Partial<WordWithState> = {}): WordWithState {
@@ -111,10 +112,10 @@ describe('FolderGrid and persistent WordsFilterBar global search', () => {
 });
 
 describe('WordForm collapsible optional details, textareas, and Sentence Practice cue', () => {
-  it('detects optional word details and pre-selected folders accurately', () => {
+  it('detects optional word details for existing words while keeping new words collapsed even with pre-selected folders', () => {
     expect(hasOptionalWordDetails(undefined)).toBe(false);
     expect(hasOptionalWordDetails(undefined, [])).toBe(false);
-    expect(hasOptionalWordDetails(undefined, ['f-1'])).toBe(true);
+    expect(hasOptionalWordDetails(undefined, ['f-1'])).toBe(false);
     expect(hasOptionalWordDetails(makeWord())).toBe(false);
     expect(hasOptionalWordDetails(makeWord({ example_sentence: '   ' }))).toBe(false);
     expect(hasOptionalWordDetails(makeWord({ part_of_speech: 'adjective' }))).toBe(true);
@@ -124,9 +125,10 @@ describe('WordForm collapsible optional details, textareas, and Sentence Practic
     expect(hasOptionalWordDetails(makeWord({ folderIds: ['f-1'] }))).toBe(true);
   });
 
-  it('collapses optional fields by default when adding a new word without pre-selected folders and uses clear meaning placeholder', () => {
+  it('collapses optional fields by default when adding a new word without pre-selected folders and includes Save & Add Another', () => {
     const html = renderToStaticMarkup(
       <WordForm
+        folders={[]}
         onSubmit={vi.fn()}
         onCancel={vi.fn()}
         preSelectedFolderIds={[]}
@@ -141,17 +143,55 @@ describe('WordForm collapsible optional details, textareas, and Sentence Practic
     expect(html).toContain('More details (example, notes, folders)');
     expect(html).toContain('aria-expanded="false"');
     expect(html).not.toContain('id="word-form-more-details"');
+    expect(html).not.toContain('data-testid="word-form-folder-context"');
     expect(html).toContain('data-testid="word-form-footer"');
     expect(html).toContain('Cancel');
+    expect(html).toContain('Save &amp; Add Another');
     expect(html).toContain('Save');
   });
 
-  it('auto-expands optional details when preSelectedFolderIds is non-empty and explains Sentence Practice requirement', () => {
+  it('keeps optional details collapsed when preSelectedFolderIds is non-empty and renders an inline folder context line', () => {
+    const folders: Folder[] = [
+      {
+        id: 'f-1',
+        name: 'Editorial Craft',
+        color: '#244238',
+        wordCount: 3,
+        created_at: '2026-01-01T00:00:00.000Z',
+        updated_at: 1700000000000,
+        sync_id: 'sync-f-1',
+        deleted_at: null,
+      },
+    ];
+
     const html = renderToStaticMarkup(
       <WordForm
+        folders={folders}
         onSubmit={vi.fn()}
         onCancel={vi.fn()}
         preSelectedFolderIds={['f-1']}
+      />
+    );
+
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('id="word-form-more-details"');
+    expect(html).toContain('data-testid="word-form-folder-context"');
+    expect(html).toContain('Adding to:');
+    expect(html).toContain('Editorial Craft');
+    expect(html).toContain('Save &amp; Add Another');
+  });
+
+  it('shows Sentence Practice ready cue when editing a word with example sentence and translation and omits Save & Add Another', () => {
+    const html = renderToStaticMarkup(
+      <WordForm
+        initialData={makeWord({
+          example_sentence: 'She was reluctant to leave.',
+          example_translation: 'Ayrilmak konusunda isteksizdi.',
+          notes: 'Common in essays',
+        })}
+        folders={[]}
+        onSubmit={vi.fn()}
+        onCancel={vi.fn()}
       />
     );
 
@@ -162,26 +202,9 @@ describe('WordForm collapsible optional details, textareas, and Sentence Practic
     expect(html).toContain('id="word-form-example-translation"');
     expect(html).toContain('id="word-form-notes"');
     expect(html).toContain('data-testid="sentence-practice-cue"');
-    expect(html).toContain('Add both an example sentence and its translation to enable Sentence Practice.');
-  });
-
-  it('shows Sentence Practice ready cue when both example sentence and translation are present', () => {
-    const html = renderToStaticMarkup(
-      <WordForm
-        initialData={makeWord({
-          example_sentence: 'She was reluctant to leave.',
-          example_translation: 'Ayrilmak konusunda isteksizdi.',
-          notes: 'Common in essays',
-        })}
-        onSubmit={vi.fn()}
-        onCancel={vi.fn()}
-      />
-    );
-
-    expect(html).toContain('aria-expanded="true"');
-    expect(html).toContain('id="word-form-more-details"');
     expect(html).toContain('Sentence Practice ready');
     expect(html).toContain('This word will be included in Sentence Practice.');
+    expect(html).not.toContain('Save &amp; Add Another');
   });
 });
 
@@ -333,7 +356,11 @@ describe('WordsTable Sentence Practice readiness, two-line meaning clamp, disclo
     expect(mobileDetailedSection).toContain('id="mobile-word-details-w-detailed"');
     expect(mobileDetailedSection).toContain('bg-secondary/35');
     expect(mobileDetailedSection).toContain('border-border/80');
-    expect(mobileDetailedSection).toContain('Full Definition');
+    expect(folderHtml).not.toContain('Full Definition');
+    // Meaning is rendered once in desktop and once in mobile (never duplicated in expanded panels)
+    expect(folderHtml.match(/make suffering, deficiency, or a problem less severe/g)).toHaveLength(4); // 2 title attrs + 2 paragraph texts
+    // Expanded rows/cards remove line-clamp-2 from the primary meaning paragraph
+    expect(folderHtml).not.toContain('line-clamp-2');
     expect(mobileDetailedSection).toContain('Example Sentence');
     expect(mobileDetailedSection).toContain('font-serif italic');
     expect(mobileDetailedSection).toContain('A warm bath can help alleviate muscle tension after a long day.');
@@ -366,6 +393,33 @@ describe('WordsTable Sentence Practice readiness, two-line meaning clamp, disclo
     expect(ungroupedMobileSection).toContain('>Edit<');
     expect(ungroupedMobileSection).not.toContain('>Remove<');
     expect(ungroupedMobileSection).toContain('>Delete<');
+  });
+});
+
+describe('BatchActionBar compact mobile two-tier layout', () => {
+  it('renders a slim header row with count + Clear and a single horizontal row of compact mobile action buttons', () => {
+    const html = renderToStaticMarkup(
+      <BatchActionBar
+        selectedCount={1}
+        canRemoveFromFolder={true}
+        onChangeLevel={vi.fn()}
+        onAddToFolder={vi.fn()}
+        onRemoveFromFolder={vi.fn()}
+        onDelete={vi.fn()}
+        onClear={vi.fn()}
+      />
+    );
+
+    expect(html).toContain('id="batch-action-bar"');
+    expect(html).toContain('1 word selected');
+    expect(html).toContain('id="batch-clear-selection"');
+    expect(html).toContain('Clear');
+    expect(html).toContain('flex-nowrap');
+    expect(html).toContain('>Level<');
+    expect(html).toContain('>Folder<');
+    expect(html).toContain('>Remove<');
+    expect(html).toContain('>Delete<');
+    expect(html).toContain('h-11');
   });
 });
 
