@@ -10,7 +10,7 @@ export interface SyncStatusNoticeProps {
 export function SyncStatusNotice({ category, onFix, onDismiss }: SyncStatusNoticeProps) {
   const heading = category === 'auth' ? 'Sync paused' : 'Sync failed';
   const detail =
-    category === 'auth' ? 'Pairing token expired' : 'Review LAN sync settings';
+    category === 'auth' ? 'Pairing code expired' : 'Review Direct Wi-Fi Sync settings';
 
   return (
     <aside
@@ -18,7 +18,7 @@ export function SyncStatusNotice({ category, onFix, onDismiss }: SyncStatusNotic
       aria-live="polite"
       data-testid="sync-status-notice"
       data-failure-category={category}
-      className="fixed top-[calc(0.875rem+env(safe-area-inset-top,0px))] inset-x-4 md:left-auto md:right-6 md:max-w-md z-50 bg-card border border-border rounded-xl shadow-md overflow-hidden flex items-center justify-between pr-1.5"
+      className="fixed top-[calc(4.25rem+env(safe-area-inset-top,0px))] inset-x-4 md:left-auto md:right-6 md:max-w-md z-50 bg-card border border-border rounded-xl shadow-md overflow-hidden flex items-center justify-between pr-1.5"
     >
       <div className="flex items-center gap-3 min-w-0">
         <span aria-hidden="true" className="w-1 self-stretch bg-recall-again shrink-0" />
@@ -41,7 +41,7 @@ export function SyncStatusNotice({ category, onFix, onDismiss }: SyncStatusNotic
           data-testid="btn-sync-notice-dismiss"
           onClick={onDismiss}
           aria-label="Dismiss sync notice"
-          className="inline-flex items-center justify-center min-h-[44px] min-w-[36px] md:min-h-[36px] md:min-w-[32px] rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors cursor-pointer touch-manipulation focus:outline-none focus:ring-2 focus:ring-ring"
+          className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] md:min-h-[36px] md:min-w-[36px] rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors cursor-pointer touch-manipulation focus:outline-none focus:ring-2 focus:ring-ring"
         >
           <X className="h-4 w-4" />
         </button>
