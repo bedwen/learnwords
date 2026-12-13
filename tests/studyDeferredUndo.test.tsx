@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import React from 'react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   applyStudyRating,
@@ -12,6 +14,7 @@ import {
 import { StudyUndoBar } from '../src/components/study/StudyUndoBar';
 import { SrsRatingBar } from '../src/components/study/SrsRatingBar';
 import { SentencePracticeView } from '../src/components/study/SentencePracticeView';
+import { runNavigateAfterFlush } from '../src/pages/Study';
 import { WordWithState } from '../src/types';
 
 function makeWord(id: string, word: string, intervalStep = 1): WordWithState {
@@ -142,7 +145,7 @@ describe('Deferred undo, word patching, and compact controls', () => {
     }
   });
 
-  it('renders StudyUndoBar with word, rating label, and Undo action', () => {
+  it('renders StudyUndoBar as a compact floating pill with accessible attributes, truncation, and test IDs', () => {
     const html = renderToStaticMarkup(
       React.createElement(StudyUndoBar, {
         word: 'ubiquitous',
@@ -151,12 +154,26 @@ describe('Deferred undo, word patching, and compact controls', () => {
       })
     );
 
-    expect(html).toContain('study-undo-bar');
+    expect(html).toContain('data-testid="study-undo-bar"');
+    expect(html).toContain('role="status"');
+    expect(html).toContain('aria-live="polite"');
+    expect(html).toContain('pointer-events-auto');
+    expect(html).toContain('w-auto');
+    expect(html).toContain('max-w-[min(100%,440px)]');
+    expect(html).toContain('shadow-sm');
+    expect(html).toContain('bg-card');
+    expect(html).toContain('border-border');
+    expect(html).toContain('rounded-full');
+    expect(html).toContain('min-h-[44px] md:min-h-[38px]');
+    expect(html).not.toMatch(/\bw-full\b/);
+    expect(html).toContain('truncate min-w-0');
     expect(html).toContain('Rated');
     expect(html).toContain('ubiquitous');
     expect(html).toContain('Good');
     expect(html).toContain('Undo');
-    expect(html).toContain('btn-undo-rating');
+    expect(html).toContain('data-testid="btn-undo-rating"');
+    expect(html).toContain('min-h-[44px] md:min-h-[32px]');
+    expect(html).toContain('shrink-0');
 
     const practiceHtml = renderToStaticMarkup(
       React.createElement(StudyUndoBar, {
@@ -168,6 +185,84 @@ describe('Deferred undo, word patching, and compact controls', () => {
     );
     expect(practiceHtml).toContain('tenacious');
     expect(practiceHtml).toContain('Got it');
+  });
+
+  it('mounts StudyUndoBar only in a shared fixed z-40 overlay so flashcard and Show Answer stay stationary', () => {
+    const studySource = readFileSync(resolve(process.cwd(), 'src/pages/Study.tsx'), 'utf-8');
+    const sentenceSource = readFileSync(
+      resolve(process.cwd(), 'src/components/study/SentencePracticeView.tsx'),
+      'utf-8'
+    );
+
+    // Only one <StudyUndoBar mount exists in Study.tsx, inside the fixed overlay wrapper
+    const undoBarMounts = studySource.match(/<StudyUndoBar\b/g) ?? [];
+    expect(undoBarMounts).toHaveLength(1);
+    expect(studySource).toContain('data-testid="study-undo-overlay"');
+    expect(studySource).toContain('fixed inset-x-0');
+    expect(studySource).toContain('z-40 pointer-events-none flex justify-center px-4');
+    expect(studySource).toContain(
+      'bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:bottom-5'
+    );
+    expect(studySource).toContain(
+      'bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] md:bottom-5'
+    );
+
+    // SentencePracticeView no longer has an in-flow undoBar slot
+    expect(sentenceSource).not.toContain('undoBar');
+
+    // Flashcard bottom dock does not render StudyUndoBar in-flow
+    const dockStart = studySource.indexOf('{/* Bottom Thumb-Zone Action Dock */}');
+    const modalStart = studySource.indexOf('{/* In-Session Word Edit Modal */}');
+    expect(dockStart).toBeGreaterThan(-1);
+    expect(modalStart).toBeGreaterThan(dockStart);
+    const dockSection = studySource.slice(dockStart, modalStart);
+    expect(dockSection).not.toContain('StudyUndoBar');
+    expect(dockSection).not.toContain('undoOverlay');
+  });
+
+  it('awaits pending review flush before navigating away from MobileExitBar, SessionSummary, and StudyEmptyState', async () => {
+    const events: string[] = [];
+    let resolveSubmit!: () => void;
+    const submitReviewPromise = new Promise<void>((resolvePromise) => {
+      resolveSubmit = resolvePromise;
+    });
+
+    const stopSpeechMock = vi.fn(() => {
+      events.push('stopSpeech');
+    });
+    const flushMock = vi.fn(async () => {
+      events.push('submitReview:start');
+      await submitReviewPromise;
+      events.push('submitReview:done');
+    });
+    const navigateMock = vi.fn((path: string) => {
+      events.push(`navigate:${path}`);
+    });
+
+    const navPromise = runNavigateAfterFlush(stopSpeechMock, flushMock, navigateMock, '/');
+
+    // Navigation must not fire before submitReview resolves
+    expect(stopSpeechMock).toHaveBeenCalledTimes(1);
+    expect(flushMock).toHaveBeenCalledTimes(1);
+    expect(navigateMock).not.toHaveBeenCalled();
+
+    resolveSubmit();
+    await navPromise;
+
+    expect(navigateMock).toHaveBeenCalledWith('/');
+    expect(events).toEqual([
+      'stopSpeech',
+      'submitReview:start',
+      'submitReview:done',
+      'navigate:/',
+    ]);
+
+    // Verify Study.tsx routes MobileExitBar, SessionSummary, and StudyEmptyState through navigateAfterFlush
+    const studySource = readFileSync(resolve(process.cwd(), 'src/pages/Study.tsx'), 'utf-8');
+    expect(studySource).toContain("void navigateAfterFlush('/')");
+    expect(studySource).toContain("void navigateAfterFlush('/words')");
+    expect(studySource).not.toContain("onNavigateHome={() => navigate('/')}");
+    expect(studySource).not.toContain("onNavigateWords={() => navigate('/words')}");
   });
 
   it('hides [1]-[4] key hints on mobile viewports in SrsRatingBar with hidden md:inline', () => {

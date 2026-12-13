@@ -71,6 +71,17 @@ export function isInteractiveShortcutTarget(
   );
 }
 
+export async function runNavigateAfterFlush(
+  stopSpeechFn: () => void,
+  flushPendingReviewFn: () => Promise<void>,
+  navigateFn: (path: string) => void,
+  path: string
+): Promise<void> {
+  stopSpeechFn();
+  await flushPendingReviewFn();
+  navigateFn(path);
+}
+
 export function Study({ folderId }: StudyProps = {}) {
   const navigate = useNavigate();
   const toast = useToast();
@@ -103,6 +114,7 @@ export function Study({ folderId }: StudyProps = {}) {
   const [pendingReview, setPendingReview] = useState<PendingReview | null>(null);
   const pendingReviewRef = useRef<PendingReview | null>(null);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inFlightFlushRef = useRef<Promise<void> | null>(null);
   const [sentenceRestoreKey, setSentenceRestoreKey] = useState(0);
   const [restoredSentenceAttempt, setRestoredSentenceAttempt] =
     useState<SentenceAttemptSnapshot | null>(null);
@@ -158,20 +170,52 @@ export function Study({ folderId }: StudyProps = {}) {
     }
 
     const pending = pendingReviewRef.current;
-    if (!pending) return;
+    if (!pending) {
+      if (inFlightFlushRef.current) {
+        await inFlightFlushRef.current;
+      }
+      return;
+    }
 
     pendingReviewRef.current = null;
     setPendingReview(null);
 
-    if (!pending.shouldSubmitReview) return;
+    if (!pending.shouldSubmitReview) {
+      if (inFlightFlushRef.current) {
+        await inFlightFlushRef.current;
+      }
+      return;
+    }
 
+    const previousInFlight = inFlightFlushRef.current;
+    const flushPromise = (async () => {
+      if (previousInFlight) {
+        await previousInFlight;
+      }
+      try {
+        await submitReview(pending.wordId, pending.rating, pending.mode);
+      } catch (err) {
+        console.error('Failed to submit review:', err);
+        toast.error('Failed to submit review. Please try again.');
+      }
+    })();
+
+    inFlightFlushRef.current = flushPromise;
     try {
-      await submitReview(pending.wordId, pending.rating, pending.mode);
-    } catch (err) {
-      console.error('Failed to submit review:', err);
-      toast.error('Failed to submit review. Please try again.');
+      await flushPromise;
+    } finally {
+      if (inFlightFlushRef.current === flushPromise) {
+        inFlightFlushRef.current = null;
+      }
     }
   }, [toast]);
+
+  const navigateAfterFlush = useCallback(
+    async (path: string) => {
+      await runNavigateAfterFlush(stopSpeech, flushPendingReview, navigate, path);
+    },
+    [flushPendingReview, navigate]
+  );
 
   const leaveStudySession = useCallback(
     async (trigger: 'back' | 'exit-button') => {
@@ -641,7 +685,9 @@ export function Study({ folderId }: StudyProps = {}) {
     <div className="flex md:hidden items-center justify-between w-full px-4 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-2 border-b border-border bg-background shrink-0">
       <button
         type="button"
-        onClick={() => navigate('/')}
+        onClick={() => {
+          void navigateAfterFlush('/');
+        }}
         className="inline-flex items-center gap-1.5 min-h-[44px] -ml-2 px-2 text-sm font-medium text-muted-foreground hover:text-foreground touch-manipulation"
       >
         <ArrowLeft className="h-4 w-4" />
@@ -654,76 +700,105 @@ export function Study({ folderId }: StudyProps = {}) {
     </div>
   );
 
+  const isMobileFlashcardStage = queue.length > 0 && currentMode === 'words';
+  const undoOverlayBottomClass = isMobileFlashcardStage
+    ? 'bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:bottom-5'
+    : 'bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] md:bottom-5';
+
+  const undoOverlay = pendingReview ? (
+    <div
+      data-testid="study-undo-overlay"
+      className={`fixed inset-x-0 ${undoOverlayBottomClass} z-40 pointer-events-none flex justify-center px-4`}
+    >
+      <StudyUndoBar
+        word={pendingReview.wordText}
+        rating={pendingReview.rating}
+        isPracticeRating={pendingReview.isPracticeRating}
+        onUndo={handleUndo}
+      />
+    </div>
+  ) : null;
+
   if (loading && queue.length === 0) {
     return (
-      <div className="min-h-[100dvh] md:min-h-[calc(100vh-140px)] flex flex-col">
-        <MobileExitBar />
-        <div className="flex-1 py-24 flex flex-col items-center justify-center space-y-4">
-          <div className="h-8 w-8 border-2 border-border border-t-primary rounded-full animate-spin" />
-          <p className="text-sm text-muted-foreground">Preparing study queue...</p>
+      <>
+        <div className="min-h-[100dvh] md:min-h-[calc(100vh-140px)] flex flex-col">
+          <MobileExitBar />
+          <div className="flex-1 py-24 flex flex-col items-center justify-center space-y-4">
+            <div className="h-8 w-8 border-2 border-border border-t-primary rounded-full animate-spin" />
+            <p className="text-sm text-muted-foreground">Preparing study queue...</p>
+          </div>
         </div>
-      </div>
+        {undoOverlay}
+      </>
     );
   }
 
   if (error) {
     return (
-      <div className="min-h-[100dvh] md:min-h-[calc(100vh-140px)] flex flex-col">
-        <MobileExitBar />
-        <div className="flex-1 py-24 px-4 flex flex-col items-center justify-center text-center space-y-4">
-          <p className="text-destructive font-medium">{error}</p>
-          <Button onClick={() => fetchQueue(false)} variant="outline">
-            Retry
-          </Button>
+      <>
+        <div className="min-h-[100dvh] md:min-h-[calc(100vh-140px)] flex flex-col">
+          <MobileExitBar />
+          <div className="flex-1 py-24 px-4 flex flex-col items-center justify-center text-center space-y-4">
+            <p className="text-destructive font-medium">{error}</p>
+            <Button onClick={() => fetchQueue(false)} variant="outline">
+              Retry
+            </Button>
+          </div>
         </div>
-      </div>
+        {undoOverlay}
+      </>
     );
   }
 
   if (queue.length === 0) {
     if (sessionReviews.length > 0) {
       return (
-        <div className="min-h-[100dvh] md:min-h-0 flex flex-col">
-          <MobileExitBar />
-          {pendingReview && (
-            <div className="w-full max-w-[560px] mx-auto px-4 pt-3 md:px-0">
-              <StudyUndoBar
-                word={pendingReview.wordText}
-                rating={pendingReview.rating}
-                isPracticeRating={pendingReview.isPracticeRating}
-                onUndo={handleUndo}
-              />
-            </div>
-          )}
-          <SessionSummary
-            reviews={sessionReviews}
-            mode={currentMode}
-            sessionKind={sessionKind}
-            folderName={getActiveFolderName()}
-            missedWords={missedWords}
-            onDrillMissed={handleDrillMissed}
-            onPracticeAll={() => fetchQueue(true)}
-            onToggleMode={toggleMode}
-            onNavigateHome={() => navigate('/')}
-            onNavigateWords={() => navigate('/words')}
-          />
-        </div>
+        <>
+          <div className="min-h-[100dvh] md:min-h-0 flex flex-col">
+            <MobileExitBar />
+            <SessionSummary
+              reviews={sessionReviews}
+              mode={currentMode}
+              sessionKind={sessionKind}
+              folderName={getActiveFolderName()}
+              missedWords={missedWords}
+              onDrillMissed={handleDrillMissed}
+              onPracticeAll={() => fetchQueue(true)}
+              onToggleMode={toggleMode}
+              onNavigateHome={() => {
+                void navigateAfterFlush('/');
+              }}
+              onNavigateWords={() => {
+                void navigateAfterFlush('/words');
+              }}
+            />
+          </div>
+          {undoOverlay}
+        </>
       );
     }
 
     return (
-      <div className="min-h-[100dvh] md:min-h-0 flex flex-col">
-        <MobileExitBar />
-        <StudyEmptyState
-          mode={currentMode}
-          folderName={activeFolderId ? getActiveFolderName() : undefined}
-          isFolderFiltered={Boolean(activeFolderId)}
-          onPracticeAll={() => fetchQueue(true)}
-          onToggleMode={toggleMode}
-          onNavigateWords={() => navigate('/words')}
-          onNavigateHome={() => navigate('/')}
-        />
-      </div>
+      <>
+        <div className="min-h-[100dvh] md:min-h-0 flex flex-col">
+          <MobileExitBar />
+          <StudyEmptyState
+            mode={currentMode}
+            folderName={activeFolderId ? getActiveFolderName() : undefined}
+            isFolderFiltered={Boolean(activeFolderId)}
+            onPracticeAll={() => fetchQueue(true)}
+            onToggleMode={toggleMode}
+            onNavigateWords={() => {
+              void navigateAfterFlush('/words');
+            }}
+            onNavigateHome={() => {
+              void navigateAfterFlush('/');
+            }}
+          />
+        </div>
+        {undoOverlay}
+      </>
     );
   }
 
@@ -904,16 +979,6 @@ export function Study({ folderId }: StudyProps = {}) {
             onEditWord={(word) => setEditingWord(word)}
             restoreRevealedKey={sentenceRestoreKey}
             restoredAttempt={restoredSentenceAttempt}
-            undoBar={
-              pendingReview ? (
-                <StudyUndoBar
-                  word={pendingReview.wordText}
-                  rating={pendingReview.rating}
-                  isPracticeRating={pendingReview.isPracticeRating}
-                  onUndo={handleUndo}
-                />
-              ) : null
-            }
           />
         </div>
       ) : (
@@ -1233,14 +1298,6 @@ export function Study({ folderId }: StudyProps = {}) {
 
           {/* Bottom Thumb-Zone Action Dock */}
           <div className="w-full shrink-0 pt-1.5 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] md:pt-4 md:pb-2 flex flex-col gap-2 md:gap-2.5">
-            {pendingReview && (
-              <StudyUndoBar
-                word={pendingReview.wordText}
-                rating={pendingReview.rating}
-                isPracticeRating={pendingReview.isPracticeRating}
-                onUndo={handleUndo}
-              />
-            )}
             {!isRevealed ? (
               <div className="flex flex-col items-center gap-2.5">
                 <Button
@@ -1299,6 +1356,8 @@ export function Study({ folderId }: StudyProps = {}) {
           void handleConfirmLeaveAction();
         }}
       />
+
+      {undoOverlay}
     </div>
   );
 }
