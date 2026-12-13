@@ -30,6 +30,7 @@ import {
   applyStudyRating,
   canRequeueCard,
   countActiveReDrills,
+  hasActiveStudyProgress,
   isReDrillCard,
   patchWordInSession,
   PendingReview,
@@ -46,6 +47,7 @@ import { SentencePracticeView } from '../components/study/SentencePracticeView';
 import { SessionSummary } from '../components/study/SessionSummary';
 import { SrsRatingBar } from '../components/study/SrsRatingBar';
 import { StudyUndoBar } from '../components/study/StudyUndoBar';
+import { StudyLeaveSheet } from '../components/study/StudyLeaveSheet';
 
 interface StudyProps {
   folderId?: string;
@@ -74,8 +76,10 @@ export function Study({ folderId }: StudyProps = {}) {
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [sentenceRestoreKey, setSentenceRestoreKey] = useState(0);
 
-  // In-session word editing modal
+  // In-session word editing modal & leave confirmation sheet
   const [editingWord, setEditingWord] = useState<WordWithState | null>(null);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const leaveTriggerRef = useRef<'back' | 'exit-button'>('exit-button');
 
   // Folder filtering
   const [activeFolderId, setActiveFolderId] = useState<string | undefined>(
@@ -113,7 +117,8 @@ export function Study({ folderId }: StudyProps = {}) {
     return () => document.removeEventListener('mousedown', handler);
   }, []);
 
-  useBackButtonHandler(folderSwitcherOpen, () => setFolderSwitcherOpen(false));
+  const activeReDrillCount = countActiveReDrills(queue, reDrillCounts);
+  const hasActiveProgress = hasActiveStudyProgress(queue, sessionReviews, reDrillCounts);
 
   const flushPendingReview = useCallback(async () => {
     if (undoTimerRef.current !== null) {
@@ -136,6 +141,39 @@ export function Study({ folderId }: StudyProps = {}) {
       toast.error('Failed to submit review. Please try again.');
     }
   }, [toast]);
+
+  const leaveStudySession = useCallback(
+    (trigger: 'back' | 'exit-button') => {
+      stopSpeech();
+      void flushPendingReview();
+      setLeaveConfirmOpen(false);
+      if (trigger === 'back' && typeof window !== 'undefined' && window.history.length > 1) {
+        navigate(-1);
+      } else {
+        navigate('/');
+      }
+    },
+    [flushPendingReview, navigate]
+  );
+
+  const handleRequestExit = useCallback(
+    (trigger: 'back' | 'exit-button') => {
+      if (hasActiveProgress) {
+        leaveTriggerRef.current = trigger;
+        setLeaveConfirmOpen(true);
+        return;
+      }
+      leaveStudySession(trigger);
+    },
+    [hasActiveProgress, leaveStudySession]
+  );
+
+  // LIFO back-button stack: active session guard sits below folder switcher & modals
+  useBackButtonHandler(hasActiveProgress && !leaveConfirmOpen, () => {
+    leaveTriggerRef.current = 'back';
+    setLeaveConfirmOpen(true);
+  });
+  useBackButtonHandler(folderSwitcherOpen, () => setFolderSwitcherOpen(false));
 
   // Flush any buffered review and stop speech on unmount or tab close
   useEffect(() => {
@@ -351,7 +389,7 @@ export function Study({ folderId }: StudyProps = {}) {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (editingWord) return;
+      if (editingWord || leaveConfirmOpen) return;
 
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName ?? '';
@@ -423,7 +461,7 @@ export function Study({ folderId }: StudyProps = {}) {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentMode, isRevealed, queue, loading, submitting, handleRating, handleUndo, editingWord]);
+  }, [currentMode, isRevealed, queue, loading, submitting, handleRating, handleUndo, editingWord, leaveConfirmOpen]);
 
   const getWordFolderLabels = (word: WordWithState): string => {
     if (!word.folderIds || word.folderIds.length === 0) {
@@ -643,7 +681,6 @@ export function Study({ folderId }: StudyProps = {}) {
   }
 
   const currentWord = queue[0];
-  const activeReDrillCount = countActiveReDrills(queue, reDrillCounts);
   const isCurrentReDrill = isReDrillCard(currentWord.id, reDrillCounts);
   const canRequeueCurrent = canRequeueCard(currentWord.id, reDrillCounts);
   const totalInSession = sessionReviews.length + Math.max(0, queue.length - activeReDrillCount);
@@ -675,7 +712,7 @@ export function Study({ folderId }: StudyProps = {}) {
             {/* Mobile-only quiet exit button */}
             <button
               type="button"
-              onClick={() => navigate('/')}
+              onClick={() => handleRequestExit('exit-button')}
               aria-label="Exit study session"
               className="md:hidden inline-flex items-center justify-center h-11 w-11 -ml-2 rounded-lg text-muted-foreground hover:text-foreground active:bg-secondary/70 transition-colors touch-manipulation shrink-0"
             >
@@ -1051,6 +1088,7 @@ export function Study({ folderId }: StudyProps = {}) {
         isOpen={Boolean(editingWord)}
         onClose={() => setEditingWord(null)}
         title="Edit Word"
+        scrollable={false}
       >
         {editingWord && (
           <WordForm
@@ -1061,6 +1099,16 @@ export function Study({ folderId }: StudyProps = {}) {
           />
         )}
       </Modal>
+
+      {/* Active-Session Leave Confirmation Bottom Sheet */}
+      <StudyLeaveSheet
+        isOpen={leaveConfirmOpen}
+        reviewedCount={sessionReviews.length}
+        activeReDrillCount={activeReDrillCount}
+        mode={currentMode}
+        onKeepStudying={() => setLeaveConfirmOpen(false)}
+        onEndSession={() => leaveStudySession(leaveTriggerRef.current)}
+      />
     </div>
   );
 }

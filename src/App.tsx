@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { Routes, Route, Navigate, NavLink, Link, useLocation } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Routes, Route, Navigate, NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Home as HomeIcon,
   BookOpen,
@@ -16,18 +16,25 @@ import { Statistics } from './pages/Statistics';
 import { DataManagement } from './pages/DataManagement';
 import { ThemeToggle } from './components/ui/ThemeToggle';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
+import { SyncStatusNotice } from './components/ui/SyncStatusNotice';
 import { ToastProvider, useToast } from './context/ToastContext';
 import { BackButtonProvider } from './context/BackButtonContext';
 import { isLocalDatabaseInitialized, hydrateLocalDatabase } from './storage/syncHydrator';
 import { checkAndMigrateDesktopData } from './storage/desktopMigration';
 import { isMobileApp } from './platform';
-import { autoSync } from './sync/autoSync';
+import {
+  autoSync,
+  shouldNotifyAutoSyncFailure,
+  type AutoSyncFailureCategory,
+} from './sync/autoSync';
 import { cn } from './lib/utils';
 
 function AppContent() {
   const location = useLocation();
+  const navigate = useNavigate();
   const isStudy = location.pathname.startsWith('/study');
   const toast = useToast();
+  const [syncNotice, setSyncNotice] = useState<Extract<AutoSyncFailureCategory, 'auth' | 'merge'> | null>(null);
 
   useEffect(() => {
     if (isMobileApp()) {
@@ -35,6 +42,7 @@ function AppContent() {
         try {
           const res = await autoSync();
           if (res.ran && res.result) {
+            setSyncNotice(null);
             const hasChanges =
               (res.result.wordsAdded || 0) +
               (res.result.wordsUpdated || 0) +
@@ -46,9 +54,11 @@ function AppContent() {
             if (hasChanges && res.summary) {
               toast.info(`Synced: ${res.summary}`);
             }
+          } else if (shouldNotifyAutoSyncFailure(res)) {
+            setSyncNotice(res.failureCategory === 'auth' ? 'auth' : 'merge');
           }
         } catch {
-          // Fails silently
+          // Unexpected errors are handled inside autoSync; keep offline/background crashes silent
         }
       };
 
@@ -114,6 +124,16 @@ function AppContent() {
 
   return (
     <div className="min-h-[100dvh] bg-background text-foreground transition-colors duration-200 flex flex-col">
+        {syncNotice && (
+          <SyncStatusNotice
+            category={syncNotice}
+            onFix={() => {
+              setSyncNotice(null);
+              navigate('/data');
+            }}
+            onDismiss={() => setSyncNotice(null)}
+          />
+        )}
         {/* Top Navigation Header (hidden on mobile during immersive /study sessions) */}
         <header
           className={cn(

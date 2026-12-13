@@ -6,6 +6,15 @@ import { normalizePeerUrl, getStoredPeerToken } from '../sync/autoSync';
 
 export type { ExportData, CsvImportResult, SyncBundle, SyncMergeResult };
 
+export class SyncHttpError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'SyncHttpError';
+    this.status = status;
+  }
+}
+
 const API_BASE = '/api/data';
 const SYNC_REQUEST_TIMEOUT_MS = 15_000;
 
@@ -215,10 +224,16 @@ export async function syncWithLanPeer(
 
     if (!response.ok) {
       const errorBody = await response.json().catch(() => ({}));
-      if (response.status === 401) {
-        throw new Error(errorBody.error || 'LAN Sync unauthorized: check your pairing token');
+      if (response.status === 401 || response.status === 403) {
+        throw new SyncHttpError(
+          errorBody.error || 'LAN Sync unauthorized: check your pairing token',
+          response.status
+        );
       }
-      throw new Error(errorBody.error || `LAN Sync failed with status ${response.status}`);
+      throw new SyncHttpError(
+        errorBody.error || `LAN Sync failed with status ${response.status}`,
+        response.status
+      );
     }
 
     const data = await response.json();
@@ -282,10 +297,16 @@ export async function syncWithLanPeer(
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => ({}));
-    if (response.status === 401) {
-      throw new Error(errorBody.error || 'LAN Sync unauthorized: check your pairing token');
+    if (response.status === 401 || response.status === 403) {
+      throw new SyncHttpError(
+        errorBody.error || 'LAN Sync unauthorized: check your pairing token',
+        response.status
+      );
     }
-    throw new Error(errorBody.error || `LAN Sync failed with status ${response.status}`);
+    throw new SyncHttpError(
+      errorBody.error || `LAN Sync failed with status ${response.status}`,
+      response.status
+    );
   }
 
   const data = await response.json();
