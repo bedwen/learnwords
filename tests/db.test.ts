@@ -101,6 +101,11 @@ describe('Database Schema', () => {
 
         const reviewCols = (legacyDb.prepare('PRAGMA table_info(review_history)').all() as { name: string }[]).map((c) => c.name);
         expect(reviewCols).toContain('sync_id');
+
+        const legacyIndexes = (
+          legacyDb.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%'").all() as Array<{ name: string }>
+        ).map((i) => i.name);
+        expect(legacyIndexes).toContain('idx_words_word_nocase_active');
       } finally {
         legacyDb.close();
       }
@@ -333,6 +338,7 @@ describe('Database Schema', () => {
       const indexNames = indexes.map((i) => i.name);
 
       expect(indexNames).toContain('idx_words_word');
+      expect(indexNames).toContain('idx_words_word_nocase_active');
       expect(indexNames).toContain('idx_words_level');
       expect(indexNames).toContain('idx_learning_states_word_id');
       expect(indexNames).toContain('idx_learning_states_next_review');

@@ -360,4 +360,93 @@ describe('CSV Word Import Service', () => {
     const importedCherry = db.prepare('SELECT sync_id FROM words WHERE word = ? AND deleted_at IS NULL').get('cherry') as any;
     expect(importedCherry.sync_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
   });
+
+  it('should use idx_words_word_nocase_active in EXPLAIN QUERY PLAN for duplicate lookups', () => {
+    const plan = db
+      .prepare('EXPLAIN QUERY PLAN SELECT id FROM words WHERE word = ? COLLATE NOCASE AND deleted_at IS NULL')
+      .all('apple') as Array<{ detail: string }>;
+
+    const details = plan.map((row) => row.detail).join(' ');
+    expect(details).toContain('idx_words_word_nocase_active');
+    expect(details).not.toContain('idx_words_deleted_at');
+  });
+
+  it('should skip case-insensitive matches against existing active words', () => {
+    db.prepare(`
+      INSERT INTO words (id, sync_id, word, meaning, level, deleted_at)
+      VALUES ('w-active', 'sync-1', 'Apple', 'a fruit', 'A1', NULL)
+    `).run();
+
+    const csvContent = [
+      'word,meaning,level',
+      'apple,lowercase duplicate,A1',
+      'APPLE,uppercase duplicate,A2',
+      'aPpLe,mixed case duplicate,B1',
+      'Orange,a citrus fruit,A1',
+    ].join('\n');
+
+    const result = importWordsCsv(db, csvContent);
+    expect(result.success).toBe(true);
+    expect(result.imported).toBe(1);
+    expect(result.skipped).toBe(3);
+    expect(result.errors).toEqual([]);
+
+    const activeWords = db
+      .prepare('SELECT word FROM words WHERE deleted_at IS NULL ORDER BY word ASC')
+      .all() as Array<{ word: string }>;
+    expect(activeWords.map((w) => w.word)).toEqual(['Apple', 'Orange']);
+  });
+
+  it('should skip intra-CSV duplicates regardless of casing within the same batch', () => {
+    const csvContent = [
+      'word,meaning,level',
+      'Mango,tropical fruit,A2',
+      'mango,duplicate lowercase,A2',
+      'MANGO,duplicate uppercase,B1',
+      'Kiwi,green fruit,A2',
+      'Kiwi,exact duplicate,A2',
+    ].join('\n');
+
+    const result = importWordsCsv(db, csvContent);
+    expect(result.success).toBe(true);
+    expect(result.imported).toBe(2);
+    expect(result.skipped).toBe(3);
+    expect(result.errors).toEqual([]);
+
+    const activeWords = db
+      .prepare('SELECT word, meaning FROM words WHERE deleted_at IS NULL ORDER BY word ASC')
+      .all() as Array<{ word: string; meaning: string }>;
+    expect(activeWords).toEqual([
+      { word: 'Kiwi', meaning: 'green fruit' },
+      { word: 'Mango', meaning: 'tropical fruit' },
+    ]);
+  });
+
+  it('should allow re-importing a soft-deleted word with different casing while preserving the trashed row', () => {
+    db.prepare(`
+      INSERT INTO words (id, sync_id, word, meaning, level, deleted_at)
+      VALUES ('w-deleted', 'sync-del', 'peach', 'old peach meaning', 'A1', '2026-10-18T09:00:00.000Z')
+    `).run();
+
+    const csvContent = [
+      'word,meaning,level',
+      'Peach,fresh peach meaning,B1',
+      'PEACH,intra-csv duplicate of re-imported word,B2',
+    ].join('\n');
+
+    const result = importWordsCsv(db, csvContent);
+    expect(result.success).toBe(true);
+    expect(result.imported).toBe(1);
+    expect(result.skipped).toBe(1);
+    expect(result.errors).toEqual([]);
+
+    const rows = db
+      .prepare('SELECT id, word, meaning, deleted_at FROM words WHERE word = ? COLLATE NOCASE ORDER BY deleted_at NULLS LAST')
+      .all('peach') as Array<{ id: string; word: string; meaning: string; deleted_at: string | null }>;
+    expect(rows).toHaveLength(2);
+    expect(rows.find((r) => r.deleted_at !== null)?.id).toBe('w-deleted');
+    const active = rows.find((r) => r.deleted_at === null);
+    expect(active?.word).toBe('Peach');
+    expect(active?.meaning).toBe('fresh peach meaning');
+  });
 });
