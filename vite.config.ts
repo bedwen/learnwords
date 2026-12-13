@@ -28,7 +28,7 @@ export default defineConfig(({ mode }) => ({
       : []),
   ],
   server: {
-    host: process.env.HOST || '127.0.0.1',
+    host: '127.0.0.1',
     port: 5173,
     proxy: {
       '/api': {
@@ -38,7 +38,7 @@ export default defineConfig(({ mode }) => ({
     },
   },
   preview: {
-    host: process.env.HOST || '127.0.0.1',
+    host: '127.0.0.1',
     port: 4173,
     proxy: {
       '/api': {
