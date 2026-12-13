@@ -20,6 +20,14 @@ import {
 import Papa from 'papaparse';
 import { LearningEngine } from '../learning/learningEngine';
 import {
+  computePacedQueueCount,
+  DEFAULT_NEW_WORDS_PER_SESSION,
+  DEFAULT_STUDY_QUEUE_LIMIT,
+  isSentenceEligibleWord,
+  normalizeNewWordLimit,
+  shapeStudyQueue,
+} from '../learning/studyQueue';
+import {
   IndexedDbAdapter,
   indexedDbAdapter,
   LocalWordFolderRecord,
@@ -200,12 +208,13 @@ export class LocalRepository {
    * Supports optional folder filtering (including 'ungrouped') and sentence practice mode.
    */
   async getStudyQueue(
-    limitOrFolderId: number | string = 50,
+    limitOrFolderId: number | string = DEFAULT_STUDY_QUEUE_LIMIT,
     folderIdOrLimit?: string | number,
     mode: StudyMode = 'words',
-    practiceAll = false
+    practiceAll = false,
+    newLimit: number = DEFAULT_NEW_WORDS_PER_SESSION
   ): Promise<WordWithState[]> {
-    let limit = 50;
+    let limit = DEFAULT_STUDY_QUEUE_LIMIT;
     let folderId: string | undefined = undefined;
     const actualMode: StudyMode = mode;
 
@@ -253,8 +262,8 @@ export class LocalRepository {
       folderMap.set(wf.word_id, existing);
     }
 
-    // Join and filter candidates
-    let candidates: WordWithState[] = [];
+    // Join and filter candidates by folder
+    const candidates: WordWithState[] = [];
 
     for (const word of activeWords) {
       const state = stateMap.get(word.id) || this.createDefaultState(word.id, word.created_at);
@@ -267,58 +276,20 @@ export class LocalRepository {
         if (!folderIds.includes(folderId)) continue;
       }
 
-      let isDue = true;
-      if (!practiceAll) {
-        if (actualMode === 'sentences') {
-          const sNext = state.sentence_next_review || nowIso;
-          const sMastery = state.sentence_mastery ?? 0;
-          isDue = sNext <= nowIso || sMastery === 0;
-        } else {
-          isDue = state.next_review <= nowIso || state.mastery === 0;
-        }
-      }
-
-      if (isDue) {
-        candidates.push({
-          ...word,
-          learning_state: state,
-          folderIds,
-        });
-      }
-    }
-
-    if (actualMode === 'sentences') {
-      candidates = candidates.filter(
-        (w) =>
-          !w.deleted_at &&
-          (w.example_sentence?.trim() || '').length > 0 &&
-          (w.example_translation?.trim() || '').length > 0
-      );
-
-      candidates.sort((a, b) => {
-        const aIsNew = (a.learning_state.sentence_mastery ?? 0) === 0 ? 1 : 0;
-        const bIsNew = (b.learning_state.sentence_mastery ?? 0) === 0 ? 1 : 0;
-        if (aIsNew !== bIsNew) {
-          return aIsNew - bIsNew;
-        }
-        const aNext = a.learning_state.sentence_next_review || a.learning_state.next_review;
-        const bNext = b.learning_state.sentence_next_review || b.learning_state.next_review;
-        return aNext.localeCompare(bNext);
-      });
-    } else {
-      // Sort: Due reviews (mastery > 0) first, then new words (mastery === 0)
-      // Within same priority, order by next_review ASC
-      candidates.sort((a, b) => {
-        const aIsNew = a.learning_state.mastery === 0 ? 1 : 0;
-        const bIsNew = b.learning_state.mastery === 0 ? 1 : 0;
-        if (aIsNew !== bIsNew) {
-          return aIsNew - bIsNew;
-        }
-        return a.learning_state.next_review.localeCompare(b.learning_state.next_review);
+      candidates.push({
+        ...word,
+        learning_state: state,
+        folderIds,
       });
     }
 
-    return candidates.slice(0, limit);
+    return shapeStudyQueue(candidates, {
+      limit,
+      mode: actualMode,
+      practiceAll,
+      newLimit,
+      nowIso,
+    });
   }
 
   /**
@@ -1083,7 +1054,7 @@ export class LocalRepository {
   /**
    * Computes the Home / Dashboard summary locally from IndexedDB.
    */
-  async getHomeSummary(): Promise<HomeSummary> {
+  async getHomeSummary(newLimit: number = DEFAULT_NEW_WORDS_PER_SESSION): Promise<HomeSummary> {
     const [allWords, allStates, allHistory] = await Promise.all([
       this.adapter.getAll<Word>('words'),
       this.adapter.getAll<LearningState>('learning_states'),
@@ -1095,12 +1066,15 @@ export class LocalRepository {
     );
 
     const nowIso = new Date().toISOString();
+    const effectiveNewLimit = normalizeNewWordLimit(newLimit);
     const totalWords = activeWords.length;
 
-    // Due for review: next_review <= now OR mastery = 0
-    // Due sentences: matching getStudyQueue sentence eligibility rules
-    let dueForReview = 0;
-    let dueSentences = 0;
+    // Split word counts: due reviews (mastery > 0 && next_review <= now) vs unstudied (mastery = 0)
+    // Due sentences: matching getStudyQueue sentence eligibility rules, requiring mastery >= 1
+    let dueReviewCount = 0;
+    let newWordCount = 0;
+    let dueSentenceReviewCount = 0;
+    let newSentenceCount = 0;
     const stateMap = new Map<string, LearningState>();
     for (const state of allStates) {
       stateMap.set(state.word_id, state);
@@ -1108,25 +1082,28 @@ export class LocalRepository {
 
     for (const word of activeWords) {
       const state = stateMap.get(word.id);
-      if (!state || state.next_review <= nowIso || state.mastery === 0) {
-        dueForReview++;
+      if (!state || state.mastery === 0) {
+        newWordCount++;
+      } else if (state.next_review <= nowIso) {
+        dueReviewCount++;
       }
 
-      const hasSentencePair =
-        (word.example_sentence?.trim() || '').length > 0 &&
-        (word.example_translation?.trim() || '').length > 0;
-      if (hasSentencePair) {
-        if (!state) {
-          dueSentences++;
+      if (state && state.mastery >= 1 && isSentenceEligibleWord(word)) {
+        const sMastery = state.sentence_mastery ?? 0;
+        if (sMastery === 0) {
+          newSentenceCount++;
         } else {
-          const sNext = state.sentence_next_review || nowIso;
-          const sMastery = state.sentence_mastery ?? 0;
-          if (sNext <= nowIso || sMastery === 0) {
-            dueSentences++;
+          const sNext = state.sentence_next_review;
+          if (!sNext || sNext <= nowIso) {
+            dueSentenceReviewCount++;
           }
         }
       }
     }
+
+    const dueForReview = computePacedQueueCount(dueReviewCount, newWordCount, effectiveNewLimit);
+    const dueSentenceCount = dueSentenceReviewCount + newSentenceCount;
+    const dueSentences = computePacedQueueCount(dueSentenceReviewCount, newSentenceCount, effectiveNewLimit);
 
     // CEFR distribution
     const cefrDistribution = CEFR_LEVELS.map((level) => {
@@ -1211,7 +1188,10 @@ export class LocalRepository {
     return {
       totalWords,
       dueForReview,
+      dueReviewCount,
+      newWordCount,
       dueSentences,
+      dueSentenceCount,
       cefrDistribution,
       activityDays,
       activeDaysLast90,

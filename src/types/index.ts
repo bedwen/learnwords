@@ -111,7 +111,10 @@ export type ReviewActivityDay = ActivityDay;
 export interface HomeSummary {
   totalWords: number;
   dueForReview: number;
+  dueReviewCount?: number;
+  newWordCount?: number;
   dueSentences?: number;
+  dueSentenceCount?: number;
   cefrDistribution: CEFRStats[];
   activityDays?: ActivityDay[];
   activeDaysLast90?: number;

@@ -96,7 +96,11 @@ describe('Sentence Translation Practice', () => {
       const wordQueue = StudyService.getStudyQueue(50, undefined, 'words');
       expect(wordQueue).toHaveLength(5);
 
-      // Sentence mode returns strictly 1 word with valid pair
+      // Unstudied words (mastery = 0) are gated out of scheduled Sentence Practice
+      expect(StudyService.getStudyQueue(50, undefined, 'sentences')).toHaveLength(0);
+
+      // After completing at least one flashcard review (mastery >= 1), sentence mode returns strictly 1 word with valid pair
+      StudyService.processReview(validWord.id, 'good', 'words');
       const sentenceQueue = StudyService.getStudyQueue(50, undefined, 'sentences');
       expect(sentenceQueue).toHaveLength(1);
       expect(sentenceQueue[0].id).toBe(validWord.id);
@@ -124,6 +128,10 @@ describe('Sentence Translation Practice', () => {
         example_sentence: 'The human spirit is incredibly resilient.',
         example_translation: 'Insan ruhu inanilmaz derecede direnclidir.',
       });
+
+      // Give both words flashcard exposure (mastery >= 1) so they qualify for scheduled Sentence Practice
+      StudyService.processReview(folderWord.id, 'good', 'words');
+      StudyService.processReview(ungroupedWord.id, 'good', 'words');
 
       // Filter by folder
       const folderQueue = StudyService.getStudyQueue(50, folder.id, 'sentences');
@@ -158,10 +166,17 @@ describe('Sentence Translation Practice', () => {
         example_translation: 'Antik kalintilar binlerce turist cekiyor.',
       });
 
-      // Promote Word 2 to sentence_mastery 1 with past sentence_next_review
+      // Give Word 1 flashcard exposure (mastery = 1) while sentence_mastery remains 0 (new sentence)
       globalThis.__TEST_DB__.prepare(`
         UPDATE learning_states
-        SET sentence_mastery = 1, sentence_next_review = ?, sentence_interval_step = 1
+        SET mastery = 1
+        WHERE word_id = ?
+      `).run(newWord.id);
+
+      // Promote Word 2 to mastery = 1 and sentence_mastery = 1 with past sentence_next_review
+      globalThis.__TEST_DB__.prepare(`
+        UPDATE learning_states
+        SET mastery = 1, sentence_mastery = 1, sentence_next_review = ?, sentence_interval_step = 1
         WHERE word_id = ?
       `).run(pastDate, dueWord.id);
 
@@ -302,7 +317,11 @@ describe('Sentence Translation Practice', () => {
       const wordQueue = await repo.getStudyQueue(50, undefined, 'words');
       expect(wordQueue).toHaveLength(3);
 
-      // Sentence mode returns strictly 1
+      // Unstudied words (mastery = 0) are gated out of scheduled Sentence Practice
+      expect(await repo.getStudyQueue(50, undefined, 'sentences')).toHaveLength(0);
+
+      // After flashcard exposure (mastery >= 1), sentence mode returns strictly 1
+      await repo.processReview(validWord.id, 'good', 'words');
       const sentenceQueue = await repo.getStudyQueue(50, undefined, 'sentences');
       expect(sentenceQueue).toHaveLength(1);
       expect(sentenceQueue[0].id).toBe(validWord.id);
@@ -330,6 +349,8 @@ describe('Sentence Translation Practice', () => {
         folderIds: [folder.id],
       });
 
+      await repo.processReview(wordInFolder.id, 'good', 'words');
+      await repo.processReview(wordToDelete.id, 'good', 'words');
       await repo.deleteWord(wordToDelete.id); // soft-delete
 
       const folderQueue = await repo.getStudyQueue(50, folder.id, 'sentences');

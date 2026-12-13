@@ -100,10 +100,10 @@ describe('LocalRepository & Autonomous Client-Side Storage', () => {
       // Only the 3 eligible cards are returned
       expect(queue).toHaveLength(3);
 
-      // Priority ordering: Due reviews (mastery > 0) ordered by next_review ASC, followed by new words (mastery === 0)
+      // Interleaved ordering: starts with earliest due review (5 days ago), interleaves new word, then next due review (2 days ago)
       expect(queue[0].id).toBe(word2.id); // Due review (5 days ago)
-      expect(queue[1].id).toBe(word1.id); // Due review (2 days ago)
-      expect(queue[2].id).toBe(word3.id); // New word (mastery 0)
+      expect(queue[1].id).toBe(word3.id); // New word (mastery 0) interleaved between due reviews
+      expect(queue[2].id).toBe(word1.id); // Due review (2 days ago)
     });
 
     it('filters queue by folderId and ungrouped', async () => {

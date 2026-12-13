@@ -21,11 +21,20 @@ import {
   FlashcardDirection,
   SessionReviewItem,
   UpdateWordDto,
+  HomeSummary,
 } from '../types';
 import { getStudyQueue, submitReview } from '../api/study';
+import { getHomeSummary } from '../api/home';
 import { updateWord } from '../api/words';
 import { getFolders } from '../api/folders';
-import { getCached, setCached } from '../api/cache';
+import { clearCache, getCached, setCached } from '../api/cache';
+import {
+  NEW_WORDS_PER_SESSION_PRESETS,
+  NewWordsPerSessionPreset,
+  countQueueSplit,
+  loadNewWordsPerSession,
+  saveNewWordsPerSession,
+} from '../learning/studyQueue';
 import {
   applyStudyRating,
   canRequeueCard,
@@ -133,6 +142,29 @@ export function Study({ folderId }: StudyProps = {}) {
   const [folderSwitcherOpen, setFolderSwitcherOpen] = useState(false);
   const switcherRef = useRef<HTMLDivElement>(null);
 
+  // Session pacing preference & popover
+  const [newWordsLimit, setNewWordsLimit] = useState<NewWordsPerSessionPreset>(
+    () => loadNewWordsPerSession()
+  );
+  const [pacingPopoverOpen, setPacingPopoverOpen] = useState(false);
+  const pacingPopoverRef = useRef<HTMLDivElement>(null);
+  const [libraryNewWordCount, setLibraryNewWordCount] = useState<number | null>(() => {
+    const cachedSummary = getCached<HomeSummary>('home_summary');
+    return typeof cachedSummary?.newWordCount === 'number' ? cachedSummary.newWordCount : null;
+  });
+
+  const handleNewWordsLimitChange = useCallback(
+    (nextLimit: NewWordsPerSessionPreset) => {
+      if (nextLimit === newWordsLimit) return;
+      saveNewWordsPerSession(nextLimit);
+      clearCache('study_queue');
+      clearCache('home');
+      setNewWordsLimit(nextLimit);
+      setIsRevealed(false);
+    },
+    [newWordsLimit]
+  );
+
   // Sync activeFolderId if URL search parameters change
   useEffect(() => {
     const urlFolderId = searchParams.get('folderId') || folderId || undefined;
@@ -149,11 +181,14 @@ export function Study({ folderId }: StudyProps = {}) {
       .catch(console.error);
   }, []);
 
-  // Close switcher on click outside
+  // Close switcher and pacing popover on click outside
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       if (switcherRef.current && !switcherRef.current.contains(e.target as Node)) {
         setFolderSwitcherOpen(false);
+      }
+      if (pacingPopoverRef.current && !pacingPopoverRef.current.contains(e.target as Node)) {
+        setPacingPopoverOpen(false);
       }
     };
     document.addEventListener('mousedown', handler);
@@ -248,6 +283,7 @@ export function Study({ folderId }: StudyProps = {}) {
     setPendingLeaveAction({ type: 'exit', trigger: 'back' });
   });
   useBackButtonHandler(folderSwitcherOpen, () => setFolderSwitcherOpen(false));
+  useBackButtonHandler(pacingPopoverOpen, () => setPacingPopoverOpen(false));
 
   // Flush any buffered review and stop speech on unmount or tab close
   useEffect(() => {
@@ -314,7 +350,12 @@ export function Study({ folderId }: StudyProps = {}) {
         setMissedWords([]);
       }
       try {
-        const data = await getStudyQueue(activeFolderId, currentMode, practiceAll === true);
+        const data = await getStudyQueue(
+          activeFolderId,
+          currentMode,
+          practiceAll === true,
+          newWordsLimit
+        );
         setQueue(data);
         setReDrillCounts({});
         setError(null);
@@ -324,8 +365,25 @@ export function Study({ folderId }: StudyProps = {}) {
         setLoading(false);
       }
     },
-    [activeFolderId, currentMode, flushPendingReview]
+    [activeFolderId, currentMode, flushPendingReview, newWordsLimit]
   );
+
+  // Refresh library unstudied word count for the pacing popover metadata
+  useEffect(() => {
+    let active = true;
+    getHomeSummary(newWordsLimit)
+      .then((summary) => {
+        if (active && typeof summary.newWordCount === 'number') {
+          setLibraryNewWordCount(summary.newWordCount);
+        }
+      })
+      .catch(() => {
+        // Non-critical metadata for pacing popover
+      });
+    return () => {
+      active = false;
+    };
+  }, [newWordsLimit, sessionReviews.length]);
 
   const handleDrillMissed = useCallback(
     (words: WordWithState[]) => {
@@ -501,6 +559,13 @@ export function Study({ folderId }: StudyProps = {}) {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (editingWord || leaveConfirmOpen) return;
 
+      if (e.key === 'Escape' && pacingPopoverOpen) {
+        e.preventDefault();
+        setPacingPopoverOpen(false);
+        return;
+      }
+      if (pacingPopoverOpen) return;
+
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName ?? '';
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || target?.isContentEditable) return;
@@ -599,6 +664,7 @@ export function Study({ folderId }: StudyProps = {}) {
     handleUndo,
     editingWord,
     leaveConfirmOpen,
+    pacingPopoverOpen,
   ]);
 
   const getWordFolderLabels = (word: WordWithState): string => {
@@ -816,6 +882,11 @@ export function Study({ folderId }: StudyProps = {}) {
         ? 'word'
         : 'words';
   const stageMaxWidth = currentMode === 'sentences' ? 'max-w-[640px]' : 'max-w-[560px]';
+  const { dueCount: dueInQueue, newCount: newInQueue } = countQueueSplit(queue, currentMode);
+  const waitingUnstudiedCount =
+    !activeFolderId && currentMode === 'words' && libraryNewWordCount !== null
+      ? Math.max(0, libraryNewWordCount - newInQueue)
+      : 0;
 
   return (
     <div
@@ -845,7 +916,10 @@ export function Study({ folderId }: StudyProps = {}) {
             <div className="relative" ref={switcherRef}>
               <button
                 type="button"
-                onClick={() => setFolderSwitcherOpen(!folderSwitcherOpen)}
+                onClick={() => {
+                  setPacingPopoverOpen(false);
+                  setFolderSwitcherOpen(!folderSwitcherOpen);
+                }}
                 className="inline-flex items-center gap-1.5 h-11 md:h-9 px-2.5 sm:px-3 rounded-lg text-xs font-medium bg-card hover:bg-secondary/60 border border-border transition-colors text-foreground cursor-pointer touch-manipulation max-w-[125px] sm:max-w-[220px]"
               >
                 <FolderIcon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
@@ -915,37 +989,109 @@ export function Study({ folderId }: StudyProps = {}) {
             </button>
           </div>
 
-          {/* Queue Status Pill */}
-          <div
-            className="bg-secondary/80 text-muted-foreground text-[11px] sm:text-[11.5px] font-medium px-2.5 sm:px-3 py-1 rounded-full tabular-nums whitespace-nowrap shrink-0"
-            data-testid="queue-status-pill"
-          >
-            <span className="hidden sm:inline">
-              {queue.length} {queueUnit} in queue
-              {sessionKind === 'practice' && (
-                <>
-                  {' · '}
-                  <span data-testid="practice-mode-label">Practice · No schedule change</span>
-                </>
+          {/* Queue Status Pill & Anchored Session Pacing Popover */}
+          {sessionKind === 'practice' ? (
+            <div
+              className="bg-secondary/80 text-muted-foreground text-[11px] sm:text-[11.5px] font-medium px-2.5 sm:px-3 py-1 rounded-full tabular-nums whitespace-nowrap shrink-0"
+              data-testid="queue-status-pill"
+            >
+              <span className="hidden sm:inline">
+                {queue.length} {queueUnit} in queue ·{' '}
+                <span data-testid="practice-mode-label">Practice · No schedule change</span>
+                {activeReDrillCount > 0 && (
+                  <>
+                    {' · '}
+                    <span className="text-recall-again">{activeReDrillCount} to re-drill</span>
+                  </>
+                )}
+              </span>
+              <span className="sm:hidden">
+                {queue.length} left · Practice
+                {activeReDrillCount > 0 && (
+                  <>
+                    {' · '}
+                    <span className="text-recall-again">{activeReDrillCount} re-drill</span>
+                  </>
+                )}
+              </span>
+            </div>
+          ) : (
+            <div className="relative shrink-0" ref={pacingPopoverRef}>
+              <button
+                type="button"
+                id="queue-pill-btn"
+                data-testid="queue-status-pill"
+                aria-controls="session-limit-popover"
+                aria-expanded={pacingPopoverOpen}
+                onClick={() => {
+                  setFolderSwitcherOpen(false);
+                  setPacingPopoverOpen((prev) => !prev);
+                }}
+                className="inline-flex items-center gap-1.5 h-11 md:h-auto md:py-1 px-2.5 sm:px-3 rounded-full bg-secondary/80 hover:bg-secondary text-muted-foreground hover:text-foreground text-[11px] sm:text-xs font-medium tabular-nums whitespace-nowrap transition-colors cursor-pointer touch-manipulation"
+              >
+                <span>
+                  {dueInQueue} due · {newInQueue} new
+                </span>
+                {activeReDrillCount > 0 && (
+                  <span className="text-recall-again">· {activeReDrillCount} re-drill</span>
+                )}
+                <ChevronDown
+                  className={`h-3 w-3 text-muted-foreground shrink-0 transition-transform ${
+                    pacingPopoverOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {pacingPopoverOpen && (
+                <div
+                  id="session-limit-popover"
+                  role="dialog"
+                  aria-label="New words per session"
+                  data-testid="pacing-popover"
+                  className="absolute right-0 top-full mt-2 w-[264px] max-w-[calc(100vw-2rem)] rounded-xl bg-popover text-popover-foreground border border-border shadow-md p-3.5 z-50"
+                >
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground mb-2.5">
+                    New words per session
+                  </p>
+                  <div
+                    role="radiogroup"
+                    aria-label="New words per session"
+                    className="grid grid-cols-5 gap-1.5 mb-3"
+                  >
+                    {NEW_WORDS_PER_SESSION_PRESETS.map((preset) => {
+                      const isSelected = newWordsLimit === preset;
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          data-testid={`new-limit-preset-${preset}`}
+                          onClick={() => handleNewWordsLimitChange(preset)}
+                          className={`min-h-[40px] md:min-h-0 py-1.5 rounded-full text-xs font-medium tabular-nums transition-colors cursor-pointer touch-manipulation ${
+                            isSelected
+                              ? 'bg-primary text-primary-foreground shadow-sm'
+                              : 'bg-secondary/80 text-muted-foreground hover:text-foreground hover:bg-secondary'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="pt-2.5 border-t border-border/80 space-y-1 text-[11px] leading-relaxed text-muted-foreground">
+                    <p>Interleaved with due reviews</p>
+                    {waitingUnstudiedCount > 0 && (
+                      <p className="tabular-nums">
+                        {waitingUnstudiedCount.toLocaleString()} more unstudied{' '}
+                        {waitingUnstudiedCount === 1 ? 'word' : 'words'} waiting in library
+                      </p>
+                    )}
+                  </div>
+                </div>
               )}
-              {activeReDrillCount > 0 && (
-                <>
-                  {' · '}
-                  <span className="text-recall-again">{activeReDrillCount} to re-drill</span>
-                </>
-              )}
-            </span>
-            <span className="sm:hidden">
-              {queue.length} left
-              {sessionKind === 'practice' && ' · Practice'}
-              {activeReDrillCount > 0 && (
-                <>
-                  {' · '}
-                  <span className="text-recall-again">{activeReDrillCount} re-drill</span>
-                </>
-              )}
-            </span>
-          </div>
+            </div>
+          )}
         </div>
 
         {/* Hairline Session Progress Bar */}

@@ -2,6 +2,11 @@ import { WordWithState, ReviewRating, StudyMode } from '../types';
 import { localRepository } from '../storage/localRepository';
 import { clearCache, getCached, setCached } from './cache';
 import { isMobileApp } from '../platform';
+import {
+  DEFAULT_NEW_WORDS_PER_SESSION,
+  loadNewWordsPerSession,
+  normalizeNewWordLimit,
+} from '../learning/studyQueue';
 
 const API_BASE = '/api/study';
 
@@ -12,9 +17,17 @@ function getOrigin(): string {
 export async function getStudyQueue(
   folderId?: string,
   mode: StudyMode = 'words',
-  practiceAll = false
+  practiceAll = false,
+  newLimit?: number
 ): Promise<WordWithState[]> {
-  const cacheKey = `study_queue_${folderId || 'all'}_${mode}`;
+  const effectiveNewLimit =
+    newLimit !== undefined ? normalizeNewWordLimit(newLimit) : loadNewWordsPerSession();
+  const baseCacheKey = `study_queue_${folderId || 'all'}_${mode}`;
+  const cacheKey =
+    effectiveNewLimit === DEFAULT_NEW_WORDS_PER_SESSION
+      ? baseCacheKey
+      : `${baseCacheKey}_${effectiveNewLimit}`;
+
   if (!practiceAll) {
     const cached = getCached<WordWithState[]>(cacheKey);
     if (cached) return cached;
@@ -22,9 +35,13 @@ export async function getStudyQueue(
 
   let queue: WordWithState[];
   if (isMobileApp()) {
-    queue = practiceAll
-      ? await localRepository.getStudyQueue(50, folderId, mode, true)
-      : await localRepository.getStudyQueue(50, folderId, mode);
+    if (practiceAll) {
+      queue = await localRepository.getStudyQueue(50, folderId, mode, true);
+    } else if (newLimit === undefined && effectiveNewLimit === DEFAULT_NEW_WORDS_PER_SESSION) {
+      queue = await localRepository.getStudyQueue(50, folderId, mode);
+    } else {
+      queue = await localRepository.getStudyQueue(50, folderId, mode, false, effectiveNewLimit);
+    }
   } else {
     const url = new URL(`${API_BASE}/queue`, getOrigin());
     if (folderId) {
@@ -35,6 +52,8 @@ export async function getStudyQueue(
     }
     if (practiceAll) {
       url.searchParams.append('practiceAll', 'true');
+    } else {
+      url.searchParams.append('newLimit', String(effectiveNewLimit));
     }
     const res = await fetch(url.toString());
     if (!res.ok) throw new Error('Failed to fetch study queue');

@@ -5,6 +5,11 @@ import { WordWithState, ReviewRating, StudyMode } from '../../src/types';
 import { LearningEngine } from './learningEngine';
 import { WordService } from './words'; // Reusing for fetching WordWithState
 import { FolderService } from './folders';
+import {
+  DEFAULT_NEW_WORDS_PER_SESSION,
+  DEFAULT_STUDY_QUEUE_LIMIT,
+  shapeStudyQueue,
+} from '../../src/learning/studyQueue';
 
 function isCardNotDue(
   mastery: number,
@@ -54,10 +59,11 @@ export class StudyService {
    * Optionally filtered by folder ID and study mode. Soft-deleted words are excluded.
    */
   static getStudyQueue(
-    limit = 50,
+    limit = DEFAULT_STUDY_QUEUE_LIMIT,
     folderId?: string,
     mode: StudyMode = 'words',
-    practiceAll = false
+    practiceAll = false,
+    newLimit: number = DEFAULT_NEW_WORDS_PER_SESSION
   ): WordWithState[] {
     const db = getDatabase();
     const now = new Date().toISOString();
@@ -98,7 +104,7 @@ export class StudyService {
 
     if (!practiceAll) {
       if (mode === 'sentences') {
-        query += ` AND (ls.sentence_next_review IS NULL OR ls.sentence_next_review <= ? OR COALESCE(ls.sentence_mastery, 0) = 0)`;
+        query += ` AND ls.mastery >= 1 AND (ls.sentence_next_review IS NULL OR ls.sentence_next_review <= ? OR COALESCE(ls.sentence_mastery, 0) = 0)`;
         params.push(now);
       } else {
         query += ` AND (ls.next_review <= ? OR ls.mastery = 0)`;
@@ -108,26 +114,10 @@ export class StudyService {
 
     if (mode === 'sentences') {
       query += ` AND w.example_sentence IS NOT NULL AND length(trim(w.example_sentence)) > 0 AND w.example_translation IS NOT NULL AND length(trim(w.example_translation)) > 0`;
-      query += `
-        ORDER BY 
-          CASE WHEN COALESCE(ls.sentence_mastery, 0) = 0 THEN 1 ELSE 0 END,
-          COALESCE(ls.sentence_next_review, ls.next_review) ASC
-        LIMIT ?
-      `;
-    } else {
-      query += `
-        ORDER BY 
-          CASE WHEN ls.mastery = 0 THEN 1 ELSE 0 END, -- Prioritize due reviews over new words
-          ls.next_review ASC
-        LIMIT ?
-      `;
     }
-    params.push(limit);
 
     const rows = db.prepare(query).all(...params) as any[];
-    const folderMap = FolderService.getWordFolderIdsMap(rows.map(r => r.id));
-
-    return rows.map(row => ({
+    const candidates: WordWithState[] = rows.map(row => ({
       id: row.id,
       sync_id: row.sync_id || row.id,
       word: row.word,
@@ -156,7 +146,21 @@ export class StudyService {
         sentence_next_review: row.ls_sentence_next_review ?? row.ls_next_review,
         sentence_last_reviewed: row.ls_sentence_last_reviewed ?? null,
       },
-      folderIds: folderMap.get(row.id) || [],
+      folderIds: [],
+    }));
+
+    const shaped = shapeStudyQueue(candidates, {
+      limit,
+      mode,
+      practiceAll,
+      newLimit,
+      nowIso: now,
+    });
+
+    const folderMap = FolderService.getWordFolderIdsMap(shaped.map(w => w.id));
+    return shaped.map(word => ({
+      ...word,
+      folderIds: folderMap.get(word.id) || [],
     }));
   }
 
