@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Routes, Route, Navigate, NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Home as HomeIcon,
@@ -25,8 +25,10 @@ import { checkAndMigrateDesktopData } from './storage/desktopMigration';
 import { isMobileApp } from './platform';
 import {
   autoSync,
+  createStudyAwareAutoSyncController,
   shouldNotifyAutoSyncFailure,
   type AutoSyncFailureCategory,
+  type StudyAwareAutoSyncController,
 } from './sync/autoSync';
 import { cn } from './lib/utils';
 
@@ -34,12 +36,19 @@ function AppContent() {
   const location = useLocation();
   const navigate = useNavigate();
   const isStudy = location.pathname.startsWith('/study');
+  const isStudyRef = useRef(isStudy);
+  const syncControllerRef = useRef<StudyAwareAutoSyncController | null>(null);
   const toast = useToast();
   const [syncNotice, setSyncNotice] = useState<Extract<AutoSyncFailureCategory, 'auth' | 'merge'> | null>(null);
 
   useEffect(() => {
+    isStudyRef.current = isStudy;
+    syncControllerRef.current?.setIsStudy(isStudy);
+  }, [isStudy]);
+
+  useEffect(() => {
     if (isMobileApp()) {
-      const triggerAutoSync = async () => {
+      const runAutoSync = async () => {
         try {
           const res = await autoSync();
           if (res.ran && res.result) {
@@ -52,7 +61,7 @@ function AppContent() {
               (res.result.foldersUpdated || 0) +
               (res.result.foldersDeleted || 0) +
               (res.result.reviewsMerged || 0) > 0;
-            if (hasChanges && res.summary) {
+            if (hasChanges && res.summary && !isStudyRef.current) {
               toast.info(`Synced: ${res.summary}`);
             }
           } else if (shouldNotifyAutoSyncFailure(res)) {
@@ -61,6 +70,16 @@ function AppContent() {
         } catch {
           // Unexpected errors are handled inside autoSync; keep offline/background crashes silent
         }
+      };
+
+      const controller = createStudyAwareAutoSyncController({
+        initialIsStudy: isStudyRef.current,
+        runSync: runAutoSync,
+      });
+      syncControllerRef.current = controller;
+
+      const triggerAutoSync = () => {
+        void controller.trigger();
       };
 
       async function initLocalStorage() {
@@ -80,7 +99,7 @@ function AppContent() {
         } catch {
           // Silently tolerate server offline; client continues standalone
         }
-        // Trigger auto-sync once storage is ready
+        // Trigger auto-sync once storage is ready (deferred automatically if currently on /study)
         triggerAutoSync();
       }
 
@@ -95,6 +114,7 @@ function AppContent() {
       document.addEventListener('visibilitychange', handleVisibilityChange);
       window.addEventListener('online', triggerAutoSync);
       return () => {
+        syncControllerRef.current = null;
         document.removeEventListener('visibilitychange', handleVisibilityChange);
         window.removeEventListener('online', triggerAutoSync);
       };
@@ -125,7 +145,7 @@ function AppContent() {
 
   return (
     <div className="min-h-[100dvh] bg-background text-foreground transition-colors duration-200 flex flex-col">
-        {syncNotice && (
+        {syncNotice && !isStudy && (
           <SyncStatusNotice
             category={syncNotice}
             onFix={() => {

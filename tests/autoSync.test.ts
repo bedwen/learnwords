@@ -8,6 +8,7 @@ import {
   getStoredPeerToken,
   setStoredPeerToken,
   classifySyncError,
+  createStudyAwareAutoSyncController,
   shouldNotifyAutoSyncFailure,
   PEER_URL_KEY,
   PEER_TOKEN_KEY,
@@ -455,6 +456,38 @@ describe('Automatic LAN Sync (autoSync)', () => {
       expect(classifySyncError(new SyncHttpError('Forbidden', 403))).toBe('auth');
       expect(classifySyncError(new DOMException('The operation was aborted', 'AbortError'))).toBe('offline');
       expect(classifySyncError(new Error('Peer did not return a server bundle'))).toBe('merge');
+    });
+
+    it('defers background autoSync during /study and flushes immediately after leaving /study', async () => {
+      const runSync = vi.fn().mockResolvedValue(undefined);
+      const controller = createStudyAwareAutoSyncController({
+        initialIsStudy: true,
+        runSync,
+      });
+
+      // Triggering while on /study defers without running
+      await controller.trigger();
+      expect(runSync).not.toHaveBeenCalled();
+      expect(controller.hasPendingSync()).toBe(true);
+
+      // Multiple triggers while on /study remain coalesced
+      await controller.trigger();
+      expect(runSync).not.toHaveBeenCalled();
+      expect(controller.hasPendingSync()).toBe(true);
+
+      // Leaving /study immediately flushes the pending sync once
+      controller.setIsStudy(false);
+      expect(runSync).toHaveBeenCalledTimes(1);
+      expect(controller.hasPendingSync()).toBe(false);
+
+      // Subsequent triggers off /study run immediately
+      await controller.trigger();
+      expect(runSync).toHaveBeenCalledTimes(2);
+
+      // Re-entering and leaving /study with no trigger does not run sync
+      controller.setIsStudy(true);
+      controller.setIsStudy(false);
+      expect(runSync).toHaveBeenCalledTimes(2);
     });
   });
 });

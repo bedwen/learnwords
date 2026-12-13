@@ -62,6 +62,48 @@ export function shouldNotifyAutoSyncFailure(outcome: AutoSyncOutcome): boolean {
   return outcome.failureCategory === 'auth' || outcome.failureCategory === 'merge';
 }
 
+export interface StudyAwareAutoSyncController {
+  setIsStudy: (isStudy: boolean) => void;
+  trigger: () => Promise<void>;
+  hasPendingSync: () => boolean;
+}
+
+/**
+ * Defers background auto-sync runs while the learner is on `/study`,
+ * remembering that a sync was requested and flushing it once they exit `/study`.
+ */
+export function createStudyAwareAutoSyncController(options: {
+  initialIsStudy: boolean;
+  runSync: () => Promise<void>;
+}): StudyAwareAutoSyncController {
+  let isStudy = options.initialIsStudy;
+  let pendingSync = false;
+
+  const trigger = async (): Promise<void> => {
+    if (isStudy) {
+      pendingSync = true;
+      return;
+    }
+    pendingSync = false;
+    await options.runSync();
+  };
+
+  const setIsStudy = (nextIsStudy: boolean): void => {
+    const wasStudy = isStudy;
+    isStudy = nextIsStudy;
+    if (wasStudy && !nextIsStudy && pendingSync) {
+      pendingSync = false;
+      void options.runSync();
+    }
+  };
+
+  return {
+    setIsStudy,
+    trigger,
+    hasPendingSync: () => pendingSync,
+  };
+}
+
 export const PEER_URL_KEY = 'learnwords-peer-url';
 export const PEER_TOKEN_KEY = 'learnwords-peer-token';
 export const LAST_SYNC_ATTEMPT_KEY = 'learnwords-last-sync-timestamp';

@@ -13,6 +13,7 @@ import {
 import {
   StudyLeaveSheet,
   buildLeaveSessionDescription,
+  getLeaveSheetCopy,
 } from '../src/components/study/StudyLeaveSheet';
 import { SyncStatusNotice } from '../src/components/ui/SyncStatusNotice';
 import { hasActiveStudyProgress } from '../src/learning/studySession';
@@ -185,6 +186,69 @@ describe('Study active-session back guard & StudyLeaveSheet', () => {
     expect(html).toContain('bg-primary');
     expect(html).toContain('text-recall-again');
     expect(html).not.toContain('aria-label="Close modal"');
+  });
+
+  it('renders action-specific StudyLeaveSheet titles, descriptions, and confirm labels for switch-mode and switch-folder', () => {
+    const modeAction = { type: 'switch-mode' as const, targetMode: 'sentences' as const };
+    expect(getLeaveSheetCopy(modeAction)).toEqual({
+      title: 'Switch to Sentence Practice?',
+      confirmLabel: 'Switch to Sentences',
+    });
+    expect(buildLeaveSessionDescription(2, 1, 'words', modeAction)).toBe(
+      '2 words reviewed · 1 re-drill remaining. Switching now resets your in-session re-drill queue.'
+    );
+
+    const modeHtml = renderToStaticMarkup(
+      React.createElement(StudyLeaveSheet, {
+        isOpen: true,
+        reviewedCount: 2,
+        activeReDrillCount: 0,
+        mode: 'words',
+        action: modeAction,
+        onKeepStudying: vi.fn(),
+        onEndSession: vi.fn(),
+      })
+    );
+    expect(modeHtml).toContain('Switch to Sentence Practice?');
+    expect(modeHtml).toContain('Switch to Sentences');
+    expect(modeHtml).toContain('data-leave-action="switch-mode"');
+
+    const folderAction = {
+      type: 'switch-folder' as const,
+      folderId: 'f-ielts',
+      folderName: 'IELTS Core',
+    };
+    expect(getLeaveSheetCopy(folderAction)).toEqual({
+      title: 'Switch to IELTS Core?',
+      confirmLabel: 'Switch Folder',
+    });
+    expect(buildLeaveSessionDescription(3, 0, 'words', folderAction)).toBe(
+      '3 words reviewed. Your completed reviews are saved, and switching folders starts a new session.'
+    );
+
+    const folderHtml = renderToStaticMarkup(
+      React.createElement(StudyLeaveSheet, {
+        isOpen: true,
+        reviewedCount: 3,
+        activeReDrillCount: 1,
+        mode: 'words',
+        action: folderAction,
+        onKeepStudying: vi.fn(),
+        onEndSession: vi.fn(),
+      })
+    );
+    expect(folderHtml).toContain('Switch to IELTS Core?');
+    expect(folderHtml).toContain('Switch Folder');
+    expect(folderHtml).toContain('data-leave-action="switch-folder"');
+  });
+
+  it('guards mode and folder switches in Study.tsx and removes rigid min-h-[280px] mobile card floor', () => {
+    const studySource = readFileSync(resolve(process.cwd(), 'src/pages/Study.tsx'), 'utf-8');
+    expect(studySource).not.toContain('min-h-[280px]');
+    expect(studySource).toContain('data-testid="flashcard-direction-pill"');
+    expect(studySource).toContain("type: 'switch-mode'");
+    expect(studySource).toContain("type: 'switch-folder'");
+    expect(studySource).toContain('await flushPendingReview();');
   });
 
   it('opens leave sheet on hardware back during active study instead of calling navigate(-1)', () => {
