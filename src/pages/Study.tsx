@@ -14,52 +14,22 @@ import { WordWithState, ReviewRating, Folder, FolderListResponse, StudyMode, Ses
 import { getStudyQueue, submitReview } from '../api/study';
 import { getFolders } from '../api/folders';
 import { getCached, setCached } from '../api/cache';
-import { getNextIntervalPreviews } from '../learning/learningEngine';
+import {
+  applyStudyRating,
+  canRequeueCard,
+  countActiveReDrills,
+  isReDrillCard,
+} from '../learning/studySession';
 import { useToast } from '../context/ToastContext';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { SentencePracticeView } from '../components/study/SentencePracticeView';
 import { SessionSummary } from '../components/study/SessionSummary';
+import { SrsRatingBar } from '../components/study/SrsRatingBar';
 
 interface StudyProps {
   folderId?: string;
 }
-
-const RATING_CONFIG: Array<{
-  rating: ReviewRating;
-  label: string;
-  keyHint: string;
-  className: string;
-}> = [
-  {
-    rating: 'again',
-    label: 'Again',
-    keyHint: '1',
-    className:
-      'bg-recall-again/10 text-recall-again border-recall-again/25 hover:bg-recall-again/15 active:bg-recall-again/25',
-  },
-  {
-    rating: 'hard',
-    label: 'Hard',
-    keyHint: '2',
-    className:
-      'bg-recall-hard/10 text-recall-hard border-recall-hard/25 hover:bg-recall-hard/15 active:bg-recall-hard/25',
-  },
-  {
-    rating: 'good',
-    label: 'Good',
-    keyHint: '3',
-    className:
-      'bg-recall-good/10 text-recall-good border-recall-good/30 hover:bg-recall-good/15 active:bg-recall-good/25',
-  },
-  {
-    rating: 'easy',
-    label: 'Easy',
-    keyHint: '4',
-    className:
-      'bg-recall-easy/10 text-recall-easy border-recall-easy/25 hover:bg-recall-easy/15 active:bg-recall-easy/25',
-  },
-];
 
 export function Study({ folderId }: StudyProps = {}) {
   const navigate = useNavigate();
@@ -67,6 +37,8 @@ export function Study({ folderId }: StudyProps = {}) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [queue, setQueue] = useState<WordWithState[]>([]);
   const [sessionReviews, setSessionReviews] = useState<SessionReviewItem[]>([]);
+  const [reDrillCounts, setReDrillCounts] = useState<Record<string, number>>({});
+  const [missedWords, setMissedWords] = useState<WordWithState[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -117,6 +89,8 @@ export function Study({ folderId }: StudyProps = {}) {
 
   const toggleMode = () => {
     setSessionReviews([]);
+    setReDrillCounts({});
+    setMissedWords([]);
     const nextMode = currentMode === 'words' ? 'sentences' : 'words';
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
@@ -135,10 +109,13 @@ export function Study({ folderId }: StudyProps = {}) {
       setLoading(true);
       if (practiceAll) {
         setSessionReviews([]);
+        setReDrillCounts({});
+        setMissedWords([]);
       }
       try {
         const data = await getStudyQueue(activeFolderId, currentMode, practiceAll === true);
         setQueue(data);
+        setReDrillCounts({});
         setError(null);
       } catch (err) {
         setError('Failed to load study queue.');
@@ -148,6 +125,15 @@ export function Study({ folderId }: StudyProps = {}) {
     },
     [activeFolderId, currentMode]
   );
+
+  const handleDrillMissed = useCallback((words: WordWithState[]) => {
+    if (words.length === 0) return;
+    setSessionReviews([]);
+    setReDrillCounts({});
+    setMissedWords([]);
+    setIsRevealed(false);
+    setQueue(words);
+  }, []);
 
   useEffect(() => {
     fetchQueue(false);
@@ -173,47 +159,51 @@ export function Study({ folderId }: StudyProps = {}) {
 
       setSubmitting(true);
       const currentWord = queue[0];
-      setSessionReviews((prev) => [
-        ...prev,
-        { wordId: currentWord.id, rating, mode: currentMode },
-      ]);
+      const previousQueue = queue;
+      const previousSessionReviews = sessionReviews;
+      const previousReDrillCounts = reDrillCounts;
+      const previousMissedWords = missedWords;
+
+      const transition = applyStudyRating(
+        {
+          queue,
+          sessionReviews,
+          reDrillCounts,
+          missedWords,
+        },
+        rating,
+        currentMode
+      );
+
+      setIsTransitioning(true);
+      setIsRevealed(false);
+      setQueue(transition.queue);
+      setSessionReviews(transition.sessionReviews);
+      setReDrillCounts(transition.reDrillCounts);
+      setMissedWords(transition.missedWords);
+
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          setIsTransitioning(false);
+        });
+      });
 
       try {
-        setIsTransitioning(true);
-        setIsRevealed(false);
-        setQueue((prev) => {
-          const rest = prev.slice(1);
-          if (rating === 'again') {
-            const requeuedWord: WordWithState = {
-              ...currentWord,
-              learning_state: {
-                ...currentWord.learning_state,
-                ...(currentMode === 'sentences'
-                  ? { sentence_interval_step: 0 }
-                  : { interval_step: 0 }),
-              },
-            };
-            const insertAt = Math.min(3, rest.length);
-            return [...rest.slice(0, insertAt), requeuedWord, ...rest.slice(insertAt)];
-          }
-          return rest;
-        });
-
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            setIsTransitioning(false);
-          });
-        });
-
-        await submitReview(currentWord.id, rating, currentMode);
+        if (transition.shouldSubmitReview) {
+          await submitReview(currentWord.id, rating, currentMode);
+        }
       } catch (err) {
         console.error('Failed to submit review:', err);
+        setQueue(previousQueue);
+        setSessionReviews(previousSessionReviews);
+        setReDrillCounts(previousReDrillCounts);
+        setMissedWords(previousMissedWords);
         toast.error('Failed to submit review. Please try again.');
       } finally {
         setSubmitting(false);
       }
     },
-    [queue, submitting, toast, currentMode]
+    [queue, sessionReviews, reDrillCounts, missedWords, submitting, toast, currentMode]
   );
 
   useEffect(() => {
@@ -272,6 +262,8 @@ export function Study({ folderId }: StudyProps = {}) {
   const handleFolderSwitch = (fId: string | undefined) => {
     setActiveFolderId(fId);
     setSessionReviews([]);
+    setReDrillCounts({});
+    setMissedWords([]);
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       if (fId) {
@@ -342,6 +334,8 @@ export function Study({ folderId }: StudyProps = {}) {
             reviews={sessionReviews}
             mode={currentMode}
             folderName={getActiveFolderName()}
+            missedWords={missedWords}
+            onDrillMissed={handleDrillMissed}
             onPracticeAll={() => fetchQueue(true)}
             onToggleMode={toggleMode}
             onNavigateHome={() => navigate('/')}
@@ -457,9 +451,19 @@ export function Study({ folderId }: StudyProps = {}) {
   }
 
   const currentWord = queue[0];
-  const totalInSession = sessionReviews.length + queue.length;
-  const progressPercent = totalInSession > 0 ? Math.round((sessionReviews.length / totalInSession) * 100) : 0;
-  const intervalPreviews = getNextIntervalPreviews(currentWord.learning_state.interval_step);
+  const activeReDrillCount = countActiveReDrills(queue, reDrillCounts);
+  const isCurrentReDrill = isReDrillCard(currentWord.id, reDrillCounts);
+  const canRequeueCurrent = canRequeueCard(currentWord.id, reDrillCounts);
+  const totalInSession = sessionReviews.length + Math.max(0, queue.length - activeReDrillCount);
+  const progressPercent = totalInSession > 0 ? Math.min(100, Math.round((sessionReviews.length / totalInSession) * 100)) : 0;
+  const queueUnit =
+    currentMode === 'sentences'
+      ? queue.length === 1
+        ? 'sentence'
+        : 'sentences'
+      : queue.length === 1
+        ? 'word'
+        : 'words';
   const stageMaxWidth = currentMode === 'sentences' ? 'max-w-[640px]' : 'max-w-[560px]';
 
   return (
@@ -491,7 +495,7 @@ export function Study({ folderId }: StudyProps = {}) {
               <button
                 type="button"
                 onClick={() => setFolderSwitcherOpen(!folderSwitcherOpen)}
-                className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-lg text-xs font-medium bg-card hover:bg-secondary/60 border border-border transition-colors text-foreground cursor-pointer touch-manipulation max-w-[165px] sm:max-w-[220px]"
+                className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-lg text-xs font-medium bg-card hover:bg-secondary/60 border border-border transition-colors text-foreground cursor-pointer touch-manipulation max-w-[125px] sm:max-w-[220px]"
               >
                 <FolderIcon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                 <span className="truncate">{getActiveFolderName()}</span>
@@ -560,11 +564,29 @@ export function Study({ folderId }: StudyProps = {}) {
             </button>
           </div>
 
-          {/* Quiet Tabular Queue Counter */}
-          <div className="text-xs text-muted-foreground tabular-nums shrink-0 font-medium">
-            <span className="text-foreground">{sessionReviews.length + 1}</span>
-            <span className="mx-0.5">/</span>
-            <span>{totalInSession}</span>
+          {/* Queue Status Pill */}
+          <div
+            className="bg-secondary/80 text-muted-foreground text-[11px] sm:text-[11.5px] font-medium px-2.5 sm:px-3 py-1 rounded-full tabular-nums whitespace-nowrap shrink-0"
+            data-testid="queue-status-pill"
+          >
+            <span className="hidden sm:inline">
+              {queue.length} {queueUnit} in queue
+              {activeReDrillCount > 0 && (
+                <>
+                  {' · '}
+                  <span className="text-recall-again">{activeReDrillCount} to re-drill</span>
+                </>
+              )}
+            </span>
+            <span className="sm:hidden">
+              {queue.length} left
+              {activeReDrillCount > 0 && (
+                <>
+                  {' · '}
+                  <span className="text-recall-again">{activeReDrillCount} re-drill</span>
+                </>
+              )}
+            </span>
           </div>
         </div>
 
@@ -589,6 +611,8 @@ export function Study({ folderId }: StudyProps = {}) {
           <SentencePracticeView
             queue={queue}
             folders={folders}
+            isReDrill={isCurrentReDrill}
+            canRequeue={canRequeueCurrent}
             onReview={handleRating}
             onSwitchToFlashcards={toggleMode}
             onRefreshQueue={() => fetchQueue(false)}
@@ -626,11 +650,21 @@ export function Study({ folderId }: StudyProps = {}) {
                   onClick={() => setIsRevealed(true)}
                 >
                   {/* Quiet Metadata Whisper */}
-                  <div className="w-full flex items-center justify-between text-xs text-muted-foreground">
-                    <span className="truncate max-w-[60%]">{getWordFolderLabels(currentWord)}</span>
-                    <span className="shrink-0 tabular-nums">
-                      {currentWord.level} · {getStatusLabel(currentWord.learning_state.mastery)}
-                    </span>
+                  <div className="w-full flex items-center justify-between text-xs text-muted-foreground gap-2">
+                    <span className="truncate max-w-[55%]">{getWordFolderLabels(currentWord)}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {isCurrentReDrill && (
+                        <span
+                          className="text-xs font-medium text-recall-again tracking-tight"
+                          data-testid="redrill-tag-front"
+                        >
+                          Re-drill
+                        </span>
+                      )}
+                      <span className="tabular-nums">
+                        {currentWord.level} · {getStatusLabel(currentWord.learning_state.mastery)}
+                      </span>
+                    </div>
                   </div>
 
                   {/* Primary Recall Cue in Literary Serif */}
@@ -668,9 +702,19 @@ export function Study({ folderId }: StudyProps = {}) {
                         </span>
                       )}
                     </div>
-                    <span className="text-xs text-muted-foreground shrink-0">
-                      {currentWord.level}
-                    </span>
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      {isCurrentReDrill && (
+                        <span
+                          className="text-xs font-medium text-recall-again tracking-tight"
+                          data-testid="redrill-tag"
+                        >
+                          Re-drill
+                        </span>
+                      )}
+                      <span className="text-xs text-muted-foreground">
+                        {currentWord.level}
+                      </span>
+                    </div>
                   </div>
 
                   {/* Scrollable Reveal Content */}
@@ -725,30 +769,12 @@ export function Study({ folderId }: StudyProps = {}) {
                 </span>
               </div>
             ) : (
-              <div className="space-y-2.5">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 w-full">
-                  {RATING_CONFIG.map(({ rating, label, keyHint, className }) => (
-                    <button
-                      key={rating}
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => handleRating(rating)}
-                      className={`relative flex flex-col items-center justify-center min-h-[56px] sm:min-h-[60px] py-2 px-3 rounded-xl border transition-colors cursor-pointer touch-manipulation disabled:opacity-50 ${className}`}
-                    >
-                      <span className="font-semibold text-sm leading-tight">{label}</span>
-                      <span className="text-[11px] opacity-90 mt-0.5 tabular-nums">
-                        {intervalPreviews[rating]}
-                      </span>
-                      <span className="hidden sm:inline-block absolute top-1.5 right-2 text-[10px] opacity-75 font-mono">
-                        {keyHint}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                <p className="hidden md:block text-center text-xs text-muted-foreground">
-                  Rate recall with keys <kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[11px] font-sans text-foreground">1</kbd>–<kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[11px] font-sans text-foreground">4</kbd>
-                </p>
-              </div>
+              <SrsRatingBar
+                intervalStep={currentWord.learning_state.interval_step}
+                canRequeue={canRequeueCurrent}
+                disabled={submitting}
+                onRate={handleRating}
+              />
             )}
           </div>
         </div>

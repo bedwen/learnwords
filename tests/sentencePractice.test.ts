@@ -643,5 +643,42 @@ describe('Sentence Translation Practice', () => {
       expect(failingSubmitReview).toHaveBeenCalledWith('w1', 'good');
       expect(toastApi.error).toHaveBeenCalledWith('Failed to submit review. Please try again.');
     });
+
+    it('hides target word, uses neutral placeholder, and renders Show hint in translation_to_sentence mode', () => {
+      const originalStorage = globalThis.localStorage;
+      Object.defineProperty(globalThis, 'localStorage', {
+        value: {
+          getItem: (key: string) =>
+            key === 'learnwords_sentence_direction' ? 'translation_to_sentence' : null,
+          setItem: vi.fn(),
+          removeItem: vi.fn(),
+        },
+        configurable: true,
+      });
+
+      try {
+        const html = renderToStaticMarkup(
+          React.createElement(SentencePracticeView, {
+            queue: [{ ...mockWord1, part_of_speech: 'adjective' }],
+            folders: [],
+            isReDrill: true,
+            onReview: vi.fn(),
+            onSwitchToFlashcards: vi.fn(),
+            onRefreshQueue: vi.fn(),
+          })
+        );
+
+        expect(html).toContain('Write the sentence from memory...');
+        expect(html).not.toContain('Target:');
+        expect(html).not.toContain('meticulous');
+        expect(html).toContain('Show hint');
+        expect(html).toContain('Re-drill');
+      } finally {
+        Object.defineProperty(globalThis, 'localStorage', {
+          value: originalStorage,
+          configurable: true,
+        });
+      }
+    });
   });
 });

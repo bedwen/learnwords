@@ -34,14 +34,34 @@ export function formatIntervalDays(days: number): string {
   return `${days}d`;
 }
 
-export function getNextIntervalPreviews(intervalStep: number): Record<ReviewRating, string> {
-  const clamped = Math.min(7, Math.max(0, intervalStep || 0));
+export interface PreviewIntervalsOptions {
+  canRequeue?: boolean;
+}
+
+/**
+ * Pure helper that computes formatted next-interval preview labels for all four SRS ratings
+ * using INTERVAL_STEPS_DAYS ([1, 3, 7, 14, 30, 60, 120, 180]).
+ */
+export function previewIntervals(
+  intervalStep: number,
+  options?: PreviewIntervalsOptions
+): Record<ReviewRating, string> {
+  const maxStep = INTERVAL_STEPS_DAYS.length - 1;
+  const clamped = Math.min(maxStep, Math.max(0, Math.floor(intervalStep || 0)));
+  const canRequeue = options?.canRequeue !== false;
+
   return {
-    again: formatIntervalDays(INTERVAL_STEPS_DAYS[Math.max(0, clamped - 1)]),
-    hard: formatIntervalDays(INTERVAL_STEPS_DAYS[clamped]),
-    good: formatIntervalDays(INTERVAL_STEPS_DAYS[Math.min(7, clamped + 1)]),
-    easy: formatIntervalDays(INTERVAL_STEPS_DAYS[Math.min(7, clamped + 2)]),
+    again: canRequeue
+      ? 'This session'
+      : `${INTERVAL_STEPS_DAYS[Math.max(0, clamped - 1)]}d`,
+    hard: `${INTERVAL_STEPS_DAYS[clamped]}d`,
+    good: `${INTERVAL_STEPS_DAYS[Math.min(maxStep, clamped + 1)]}d`,
+    easy: `${INTERVAL_STEPS_DAYS[Math.min(maxStep, clamped + 2)]}d`,
   };
+}
+
+export function getNextIntervalPreviews(intervalStep: number): Record<ReviewRating, string> {
+  return previewIntervals(intervalStep);
 }
 
 export class LearningEngine {
