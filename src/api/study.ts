@@ -1,4 +1,4 @@
-import { WordWithState, ReviewRating, StudyMode } from '../types';
+import { WordWithState, ReviewRating, StudyFocus, StudyMode } from '../types';
 import { localRepository } from '../storage/localRepository';
 import { clearCache, getCached, setCached } from './cache';
 import { isMobileApp } from '../platform';
@@ -18,26 +18,36 @@ export async function getStudyQueue(
   folderId?: string,
   mode: StudyMode = 'words',
   practiceAll = false,
+  focusOrNewLimit?: StudyFocus | number,
   newLimit?: number
 ): Promise<WordWithState[]> {
+  const focus: StudyFocus | undefined =
+    typeof focusOrNewLimit === 'string' ? focusOrNewLimit : undefined;
+  const explicitNewLimit: number | undefined =
+    typeof focusOrNewLimit === 'number' ? focusOrNewLimit : newLimit;
   const effectiveNewLimit =
-    newLimit !== undefined ? normalizeNewWordLimit(newLimit) : loadNewWordsPerSession();
+    explicitNewLimit !== undefined
+      ? normalizeNewWordLimit(explicitNewLimit)
+      : loadNewWordsPerSession();
+  const bypassCache = practiceAll || focus === 'difficult';
   const baseCacheKey = `study_queue_${folderId || 'all'}_${mode}`;
   const cacheKey =
     effectiveNewLimit === DEFAULT_NEW_WORDS_PER_SESSION
       ? baseCacheKey
       : `${baseCacheKey}_${effectiveNewLimit}`;
 
-  if (!practiceAll) {
+  if (!bypassCache) {
     const cached = getCached<WordWithState[]>(cacheKey);
     if (cached) return cached;
   }
 
   let queue: WordWithState[];
   if (isMobileApp()) {
-    if (practiceAll) {
+    if (focus) {
+      queue = await localRepository.getStudyQueue(50, folderId, mode, practiceAll, focus);
+    } else if (practiceAll) {
       queue = await localRepository.getStudyQueue(50, folderId, mode, true);
-    } else if (newLimit === undefined && effectiveNewLimit === DEFAULT_NEW_WORDS_PER_SESSION) {
+    } else if (explicitNewLimit === undefined && effectiveNewLimit === DEFAULT_NEW_WORDS_PER_SESSION) {
       queue = await localRepository.getStudyQueue(50, folderId, mode);
     } else {
       queue = await localRepository.getStudyQueue(50, folderId, mode, false, effectiveNewLimit);
@@ -52,15 +62,18 @@ export async function getStudyQueue(
     }
     if (practiceAll) {
       url.searchParams.append('practiceAll', 'true');
-    } else {
+    } else if (!focus) {
       url.searchParams.append('newLimit', String(effectiveNewLimit));
+    }
+    if (focus) {
+      url.searchParams.append('focus', focus);
     }
     const res = await fetch(url.toString());
     if (!res.ok) throw new Error('Failed to fetch study queue');
     queue = await res.json();
   }
 
-  if (!practiceAll) {
+  if (!bypassCache) {
     setCached(cacheKey, queue);
   }
   return queue;

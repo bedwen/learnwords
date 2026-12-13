@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
+  ArrowLeftRight,
   ArrowRight,
   Check,
   Lightbulb,
@@ -202,6 +203,7 @@ export function SentencePracticeView({
   );
   const [submitting, setSubmitting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const cardBodyScrollRef = useRef<HTMLDivElement>(null);
   const lastRestoreKeyRef = useRef(
     hasInitialRestoredAttempt ? restoreRevealedKey - 1 : restoreRevealedKey
   );
@@ -230,6 +232,9 @@ export function SentencePracticeView({
       setIsRevealed(false);
       setInput('');
       setHintLevel(0);
+    }
+    if (cardBodyScrollRef.current) {
+      cardBodyScrollRef.current.scrollTop = 0;
     }
     if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
       window.scrollTo({ top: 0, behavior: 'auto' });
@@ -418,14 +423,52 @@ export function SentencePracticeView({
       : false;
 
   return (
-    <div className="flex flex-col items-center w-full max-w-[640px] mx-auto space-y-3 sm:space-y-4">
+    <div className="flex-1 min-h-0 md:flex-initial flex flex-col w-full max-w-[640px] mx-auto">
       {/* Direction Selector */}
-      <div className="flex items-center justify-between w-full">
-        <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto p-1 bg-secondary/70 rounded-xl border border-border text-xs font-medium">
+      <div className="flex items-center justify-start w-full shrink-0 pt-0.5 pb-1 md:pt-0 md:pb-3">
+        {/* Mobile compact single-button direction pill (44px touch target) */}
+        <button
+          type="button"
+          data-testid="sentence-direction-pill"
+          onClick={() =>
+            handleDirectionChange(
+              direction === 'sentence_to_translation'
+                ? 'translation_to_sentence'
+                : 'sentence_to_translation'
+            )
+          }
+          aria-label={`Practice direction: ${
+            direction === 'sentence_to_translation'
+              ? 'Sentence to Translation'
+              : 'Translation to Sentence'
+          }. Tap to switch`}
+          title="Switch practice direction"
+          className="md:hidden inline-flex items-center min-h-[44px] min-w-[44px] py-1.5 cursor-pointer touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-full"
+        >
+          <span className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-secondary/75 hover:bg-secondary border border-border text-xs font-medium text-foreground/85 transition-colors">
+            <ArrowLeftRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+            <span>
+              {direction === 'sentence_to_translation'
+                ? 'Sentence → Translation'
+                : 'Translation → Sentence'}
+            </span>
+          </span>
+        </button>
+
+        {/* Desktop segmented direction control */}
+        <div
+          role="tablist"
+          aria-label="Practice direction"
+          data-testid="sentence-direction-toggle"
+          className="hidden md:inline-flex w-auto p-1 bg-secondary/70 rounded-xl border border-border text-xs font-medium"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={direction === 'sentence_to_translation'}
+            data-testid="btn-direction-sentence-to-translation"
             onClick={() => handleDirectionChange('sentence_to_translation')}
-            className={`min-h-[44px] md:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg transition-colors cursor-pointer touch-manipulation ${
+            className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer touch-manipulation ${
               direction === 'sentence_to_translation'
                 ? 'bg-card text-foreground font-semibold border border-border/80'
                 : 'text-muted-foreground hover:text-foreground border border-transparent'
@@ -435,8 +478,11 @@ export function SentencePracticeView({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={direction === 'translation_to_sentence'}
+            data-testid="btn-direction-translation-to-sentence"
             onClick={() => handleDirectionChange('translation_to_sentence')}
-            className={`min-h-[44px] md:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg transition-colors cursor-pointer touch-manipulation ${
+            className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer touch-manipulation ${
               direction === 'translation_to_sentence'
                 ? 'bg-card text-foreground font-semibold border border-border/80'
                 : 'text-muted-foreground hover:text-foreground border border-transparent'
@@ -447,40 +493,47 @@ export function SentencePracticeView({
         </div>
       </div>
 
-      {/* Main Prompt Card */}
-      <Card className="w-full p-4 sm:p-8 space-y-3.5 sm:space-y-5">
-        {/* Card Header */}
-        <div className="flex items-center justify-between text-xs text-muted-foreground border-b border-border pb-2.5 sm:pb-3 gap-2">
-          <span className="truncate max-w-[55%]">{getWordFolderLabels(currentWord)}</span>
-          <div className="flex items-center gap-2 shrink-0">
-            {isReDrill && (
-              <span
-                className="text-xs font-medium text-recall-again tracking-tight"
-                data-testid="redrill-tag"
-              >
-                Re-drill
+      {/* Main Prompt / Comparison Card Stage */}
+      <div className="flex-1 min-h-0 md:flex-initial flex flex-col w-full pb-2 md:pb-0">
+        <Card className="w-full flex flex-col max-h-full md:max-h-none overflow-hidden md:overflow-visible">
+          {/* Card Header (pinned inside card on mobile) */}
+          <div className="shrink-0 flex items-center justify-between text-xs text-muted-foreground border-b border-border px-4 pt-3.5 pb-2.5 sm:px-8 sm:pt-7 sm:pb-3 gap-2">
+            <span className="truncate max-w-[55%]">{getWordFolderLabels(currentWord)}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              {isReDrill && (
+                <span
+                  className="text-xs font-medium text-recall-again tracking-tight"
+                  data-testid="redrill-tag"
+                >
+                  Re-drill
+                </span>
+              )}
+              {onEditWord && (
+                <button
+                  type="button"
+                  onClick={() => onEditWord(currentWord)}
+                  aria-label="Edit word"
+                  title="Edit word (E)"
+                  data-testid="btn-edit-word"
+                  className="inline-flex items-center justify-center h-11 w-11 md:h-8 md:w-8 -my-2 md:my-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors cursor-pointer touch-manipulation"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+              )}
+              <span className="tabular-nums">
+                {currentWord.level} · {getStatusLabel(currentWord.learning_state.sentence_mastery ?? currentWord.learning_state.mastery)}
               </span>
-            )}
-            {onEditWord && (
-              <button
-                type="button"
-                onClick={() => onEditWord(currentWord)}
-                aria-label="Edit word"
-                title="Edit word (E)"
-                data-testid="btn-edit-word"
-                className="inline-flex items-center justify-center h-11 w-11 md:h-8 md:w-8 -my-2 md:my-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors cursor-pointer touch-manipulation"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-              </button>
-            )}
-            <span className="tabular-nums">
-              {currentWord.level} · {getStatusLabel(currentWord.learning_state.sentence_mastery ?? currentWord.learning_state.mastery)}
-            </span>
+            </div>
           </div>
-        </div>
 
-        {/* Prompt Content */}
-        <div className="space-y-2 sm:space-y-3 py-0.5 sm:py-1 text-left">
+          {/* Scrollable Card Body on mobile */}
+          <div
+            ref={cardBodyScrollRef}
+            data-testid="sentence-card-scroll"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain md:overflow-visible px-4 pt-3 pb-3.5 sm:px-8 sm:pt-4 sm:pb-7 space-y-3.5 sm:space-y-5"
+          >
+            {/* Prompt Content */}
+            <div className="space-y-2 sm:space-y-3 py-0.5 sm:py-1 text-left">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="uppercase tracking-[0.12em] text-muted-foreground font-medium">
               {direction === 'sentence_to_translation' ? 'Translate Sentence' : 'Write Sentence'}
@@ -561,9 +614,9 @@ export function SentencePracticeView({
           </div>
         </div>
 
-        {/* Input & Check Block */}
+        {/* Input Block */}
         {!isRevealed ? (
-          <div className="space-y-3.5 pt-1">
+          <div className="pt-1">
             <textarea
               ref={textareaRef}
               value={input}
@@ -575,6 +628,11 @@ export function SentencePracticeView({
                 }
               }}
               rows={3}
+              spellCheck={false}
+              autoCorrect="off"
+              autoComplete="off"
+              autoCapitalize="off"
+              enterKeyHint="done"
               placeholder={
                 direction === 'sentence_to_translation'
                   ? 'Write your translation...'
@@ -582,31 +640,6 @@ export function SentencePracticeView({
               }
               className="w-full rounded-xl border border-input bg-background px-4 py-3 text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:border-primary transition-colors resize-none"
             />
-
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-xs text-muted-foreground hidden sm:inline-flex items-center gap-1.5">
-                <span>
-                  Press <kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[11px] font-sans text-foreground">Enter</kbd> to check
-                </span>
-                {direction === 'translation_to_sentence' && hintLevel < hintSteps.length && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span data-testid="desktop-hint-shortcut">
-                      <kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[11px] font-sans text-foreground">Alt+H</kbd> for hint
-                    </span>
-                  </>
-                )}
-              </span>
-              <Button
-                variant="primary"
-                size="lg"
-                onClick={handleReveal}
-                className="w-full sm:w-auto min-h-[50px] sm:min-h-[44px] rounded-xl px-6 font-semibold gap-1.5 ml-auto"
-              >
-                <span>Check Answer</span>
-                <ArrowRight className="h-4 w-4" />
-              </Button>
-            </div>
           </div>
         ) : (
           /* Revealed Comparison State */
@@ -737,20 +770,54 @@ export function SentencePracticeView({
                 <span>{hintUsageSummary}</span>
               </div>
             )}
-
-            {/* SRS Self-Assessment Buttons */}
-            <SrsRatingBar
-              intervalStep={sentenceIntervalStep}
-              canRequeue={canRequeue && queue.length > 1}
-              isFinalCard={queue.length === 1}
-              isReDrill={isReDrill}
-              sessionKind={sessionKind}
-              disabled={submitting}
-              onRate={handleRatingSubmit}
-            />
           </div>
         )}
-      </Card>
+          </div>
+        </Card>
+      </div>
+
+      {/* Bottom Thumb-Zone Action Dock */}
+      <div
+        data-testid="sentence-action-dock"
+        className="w-full shrink-0 pt-1.5 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] md:pt-4 md:pb-2 flex flex-col gap-2 md:gap-2.5"
+      >
+        {!isRevealed ? (
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 md:gap-3">
+            <span className="text-xs text-muted-foreground hidden md:inline-flex items-center gap-1.5">
+              <span>
+                Press <kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[11px] font-sans text-foreground">Enter</kbd> to check
+              </span>
+              {direction === 'translation_to_sentence' && hintLevel < hintSteps.length && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span data-testid="desktop-hint-shortcut">
+                    <kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[11px] font-sans text-foreground">Alt+H</kbd> for hint
+                  </span>
+                </>
+              )}
+            </span>
+            <Button
+              variant="primary"
+              size="lg"
+              onClick={handleReveal}
+              className="w-full md:w-auto min-h-[52px] md:min-h-[44px] rounded-xl px-6 font-semibold gap-1.5 md:ml-auto"
+            >
+              <span>Check Answer</span>
+              <ArrowRight className="h-4 w-4" />
+            </Button>
+          </div>
+        ) : (
+          <SrsRatingBar
+            intervalStep={sentenceIntervalStep}
+            canRequeue={canRequeue && queue.length > 1}
+            isFinalCard={queue.length === 1}
+            isReDrill={isReDrill}
+            sessionKind={sessionKind}
+            disabled={submitting}
+            onRate={handleRatingSubmit}
+          />
+        )}
+      </div>
     </div>
   );
 }

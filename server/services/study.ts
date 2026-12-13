@@ -1,7 +1,11 @@
 import { nanoid } from 'nanoid';
 import crypto from 'crypto';
 import { getDatabase } from '../db';
-import { WordWithState, ReviewRating, StudyMode } from '../../src/types';
+import { WordWithState, ReviewRating, StudyFocus, StudyMode } from '../../src/types';
+import {
+  DIFFICULT_WORD_SQL_CONDITION,
+  isDifficultLearningState,
+} from '../../src/learning/difficultWords';
 import { LearningEngine } from './learningEngine';
 import { WordService } from './words'; // Reusing for fetching WordWithState
 import { FolderService } from './folders';
@@ -63,8 +67,15 @@ export class StudyService {
     folderId?: string,
     mode: StudyMode = 'words',
     practiceAll = false,
-    newLimit: number = DEFAULT_NEW_WORDS_PER_SESSION
+    focusOrNewLimit?: StudyFocus | number,
+    newLimit?: number
   ): WordWithState[] {
+    const focus: StudyFocus | undefined =
+      typeof focusOrNewLimit === 'string' ? focusOrNewLimit : undefined;
+    const resolvedNewLimit =
+      typeof focusOrNewLimit === 'number'
+        ? focusOrNewLimit
+        : (newLimit ?? DEFAULT_NEW_WORDS_PER_SESSION);
     const db = getDatabase();
     const now = new Date().toISOString();
 
@@ -102,7 +113,9 @@ export class StudyService {
       query += ` WHERE w.deleted_at IS NULL`;
     }
 
-    if (!practiceAll) {
+    if (focus === 'difficult') {
+      query += ` AND (${DIFFICULT_WORD_SQL_CONDITION})`;
+    } else if (!practiceAll) {
       if (mode === 'sentences') {
         query += ` AND ls.mastery >= 1 AND (ls.sentence_next_review IS NULL OR ls.sentence_next_review <= ? OR COALESCE(ls.sentence_mastery, 0) = 0)`;
         params.push(now);
@@ -114,6 +127,17 @@ export class StudyService {
 
     if (mode === 'sentences') {
       query += ` AND w.example_sentence IS NOT NULL AND length(trim(w.example_sentence)) > 0 AND w.example_translation IS NOT NULL AND length(trim(w.example_translation)) > 0`;
+    }
+
+    if (focus === 'difficult') {
+      query += `
+        ORDER BY
+          (CAST(ls.wrong_count AS FLOAT) / ls.review_count) DESC,
+          ls.wrong_count DESC,
+          ls.next_review ASC
+        LIMIT ?
+      `;
+      params.push(limit);
     }
 
     const rows = db.prepare(query).all(...params) as any[];
@@ -149,16 +173,19 @@ export class StudyService {
       folderIds: [],
     }));
 
-    const shaped = shapeStudyQueue(candidates, {
-      limit,
-      mode,
-      practiceAll,
-      newLimit,
-      nowIso: now,
-    });
+    const selected =
+      focus === 'difficult'
+        ? candidates.filter(word => isDifficultLearningState(word.learning_state))
+        : shapeStudyQueue(candidates, {
+            limit,
+            mode,
+            practiceAll,
+            newLimit: resolvedNewLimit,
+            nowIso: now,
+          });
 
-    const folderMap = FolderService.getWordFolderIdsMap(shaped.map(w => w.id));
-    return shaped.map(word => ({
+    const folderMap = FolderService.getWordFolderIdsMap(selected.map(w => w.id));
+    return selected.map(word => ({
       ...word,
       folderIds: folderMap.get(word.id) || [],
     }));

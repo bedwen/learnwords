@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowUpRight, CheckCircle2 } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, GraduationCap } from 'lucide-react';
 import { DetailedStats } from '../types';
 import { getDetailedStats } from '../api/home';
 import { getCached, setCached } from '../api/cache';
 import { Badge } from '../components/ui/Badge';
+import { Button } from '../components/ui/Button';
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '../components/ui/Card';
 import { Progress } from '../components/ui/Progress';
 
@@ -100,12 +101,26 @@ export function Statistics() {
             <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
               Review Accuracy
             </p>
-            <p className="text-2xl sm:text-3xl font-semibold text-recall-good tabular-nums">
-              {stats.accuracy}%
-            </p>
-            <p className="text-xs text-muted-foreground tabular-nums">
-              {stats.totalCorrect.toLocaleString()} recalled · {stats.totalWrong.toLocaleString()} recalibrated
-            </p>
+            {stats.totalReviews === 0 ? (
+              <>
+                <p
+                  className="text-2xl sm:text-3xl font-semibold text-muted-foreground tabular-nums"
+                  aria-label="No reviews yet"
+                >
+                  —
+                </p>
+                <p className="text-xs text-muted-foreground">No reviews yet</p>
+              </>
+            ) : (
+              <>
+                <p className="text-2xl sm:text-3xl font-semibold text-recall-good tabular-nums">
+                  {stats.accuracy}%
+                </p>
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  {stats.totalCorrect.toLocaleString()} recalled · {stats.totalWrong.toLocaleString()} recalibrated
+                </p>
+              </>
+            )}
           </div>
         </div>
       </Card>
@@ -250,13 +265,35 @@ export function Statistics() {
 
         {/* Difficult Words */}
         <Card>
-          <CardHeader className="pb-3 border-b border-border">
-            <CardTitle className="font-serif text-lg font-medium">Words Needing Practice</CardTitle>
-            <CardDescription>Vocabulary that benefits from extra retrieval</CardDescription>
+          <CardHeader className="pb-3 border-b border-border flex flex-row items-start justify-between gap-3 space-y-0">
+            <div className="space-y-1.5 min-w-0">
+              <CardTitle className="font-serif text-lg font-medium">Words Needing Practice</CardTitle>
+              <CardDescription>Vocabulary currently needing extra retrieval</CardDescription>
+            </div>
+            {stats.difficultWords.length > 0 && (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                className="shrink-0 gap-1.5"
+                onClick={() => navigate('/study?focus=difficult')}
+                data-testid="btn-practice-difficult"
+              >
+                <GraduationCap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Practice Difficult</span>
+              </Button>
+            )}
           </CardHeader>
           <CardContent className="p-0">
             <div className="divide-y divide-border max-h-80 overflow-y-auto overscroll-contain">
-              {stats.difficultWords.length === 0 ? (
+              {stats.totalReviews === 0 ? (
+                <div className="p-8 text-center space-y-1.5">
+                  <p className="text-sm font-medium text-muted-foreground">No review history yet</p>
+                  <p className="text-xs text-muted-foreground">
+                    Words that need extra retrieval will appear here once you start reviewing.
+                  </p>
+                </div>
+              ) : stats.difficultWords.length === 0 ? (
                 <div className="p-8 text-center space-y-1.5">
                   <CheckCircle2 className="h-5 w-5 text-recall-good mx-auto" />
                   <p className="text-sm font-medium text-foreground">All steady</p>

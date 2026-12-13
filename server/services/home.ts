@@ -6,6 +6,10 @@ import {
   DEFAULT_NEW_WORDS_PER_SESSION,
   normalizeNewWordLimit,
 } from '../../src/learning/studyQueue';
+import {
+  DIFFICULT_WORD_SQL_CONDITION,
+  isDifficultLearningState,
+} from '../../src/learning/difficultWords';
 
 export class HomeService {
   static getHomeSummary(newLimit: number = DEFAULT_NEW_WORDS_PER_SESSION): HomeSummary {
@@ -203,7 +207,7 @@ export class HomeService {
     const totalWrong = totalsRow.totalWrong || 0;
     const accuracy = totalReviews > 0 ? (totalCorrect / totalReviews) * 100 : 0;
 
-    // 5. Difficult Words (excluding soft-deleted)
+    // 5. Difficult Words (excluding soft-deleted, mastered, and recently recovered words)
     const difficultWordsRows = db.prepare(`
       SELECT 
         w.*,
@@ -219,12 +223,14 @@ export class HomeService {
         ls.consecutive_correct as ls_consecutive_correct
       FROM words w
       JOIN learning_states ls ON w.id = ls.word_id
-      WHERE w.deleted_at IS NULL AND ls.wrong_count > ls.correct_count AND ls.review_count >= 3
-      ORDER BY (CAST(ls.wrong_count AS FLOAT) / ls.review_count) DESC
+      WHERE w.deleted_at IS NULL AND ${DIFFICULT_WORD_SQL_CONDITION}
+      ORDER BY (CAST(ls.wrong_count AS FLOAT) / ls.review_count) DESC, ls.wrong_count DESC, ls.next_review ASC
       LIMIT 10
     `).all() as any[];
 
-    const difficultWords = difficultWordsRows.map(row => this.mapRowToWordWithState(row));
+    const difficultWords = difficultWordsRows
+      .map(row => this.mapRowToWordWithState(row))
+      .filter(word => isDifficultLearningState(word.learning_state));
 
     // 6. Recent Reviews (excluding soft-deleted words)
     const recentRows = db.prepare(`

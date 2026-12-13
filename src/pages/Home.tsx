@@ -8,6 +8,8 @@ import {
   ChevronLeft,
   ChevronRight,
   PenLine,
+  Plus,
+  Upload,
 } from 'lucide-react';
 import { ActivityDay, HomeSummary } from '../types';
 import { getHomeSummary } from '../api/home';
@@ -195,6 +197,7 @@ export function Home() {
     );
   }
 
+  const isEmptyDeck = summary.totalWords === 0;
   const totalMastered = summary.cefrDistribution.reduce((acc, curr) => acc + curr.masteredWords, 0);
   const masteryRate = summary.totalWords > 0 ? Math.round((totalMastered / summary.totalWords) * 100) : 0;
   const activeDaysCount = summary.activeDaysLast90 ?? summary.activeDaysLastYear ?? summary.activeDaysLast60 ?? 0;
@@ -273,7 +276,9 @@ export function Home() {
           <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6">
             <div className="space-y-2.5 max-w-xl">
               <h1 className="font-serif text-3xl sm:text-4xl font-medium tracking-tight text-foreground leading-[1.15] tabular-nums">
-                {dueWords > 0 ? (
+                {isEmptyDeck ? (
+                  'Start building your vocabulary'
+                ) : dueWords > 0 ? (
                   <>
                     {dueWords.toLocaleString()}{' '}
                     {dueWords === 1 ? 'word' : 'words'} ready for review
@@ -314,17 +319,39 @@ export function Home() {
                 </p>
               )}
               <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
-                {dueWords > 0 && dueSentences > 0
-                  ? `${dueSentences.toLocaleString()} ${dueSentences === 1 ? 'sentence' : 'sentences'} also ready for practice · Spaced retrieval strengthens memory most right before a word fades.`
-                  : dueWords > 0
-                    ? 'Spaced retrieval strengthens memory most right before a word fades.'
-                    : dueSentences > 0
-                      ? 'Word reviews are caught up. Practice vocabulary in context with scheduled sentences.'
-                      : 'All scheduled words are up to date. Revisit any collection or add new vocabulary when ready.'}
+                {isEmptyDeck
+                  ? 'Add your first words or import an existing list to begin spaced retrieval practice.'
+                  : dueWords > 0 && dueSentences > 0
+                    ? `${dueSentences.toLocaleString()} ${dueSentences === 1 ? 'sentence' : 'sentences'} also ready for practice · Spaced retrieval strengthens memory most right before a word fades.`
+                    : dueWords > 0
+                      ? 'Spaced retrieval strengthens memory most right before a word fades.'
+                      : dueSentences > 0
+                        ? 'Word reviews are caught up. Practice vocabulary in context with scheduled sentences.'
+                        : 'All scheduled words are up to date. Revisit any collection or add new vocabulary when ready.'}
               </p>
             </div>
 
-            {dueWords > 0 && dueSentences > 0 ? (
+            {isEmptyDeck ? (
+              <div className="flex flex-col sm:flex-row gap-3 shrink-0">
+                <Button
+                  size="lg"
+                  className="w-full sm:w-auto min-h-[48px] sm:min-w-[170px] gap-2"
+                  onClick={() => navigate('/words')}
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Add First Word</span>
+                </Button>
+                <Button
+                  variant="outline"
+                  size="lg"
+                  className="w-full sm:w-auto min-h-[48px] gap-2"
+                  onClick={() => navigate('/data')}
+                >
+                  <Upload className="h-4 w-4" />
+                  <span>Import Data</span>
+                </Button>
+              </div>
+            ) : dueWords > 0 && dueSentences > 0 ? (
               <div className="flex flex-col lg:items-end gap-2 shrink-0">
                 <div className="flex flex-col sm:flex-row gap-3">
                   <Button
@@ -406,7 +433,7 @@ export function Home() {
                 {summary.totalWords.toLocaleString()}
               </p>
               <p className="text-xs text-muted-foreground hidden sm:block">
-                Total registered words
+                {isEmptyDeck ? 'No words yet' : 'Total registered words'}
               </p>
             </div>
 
@@ -414,16 +441,25 @@ export function Home() {
               <p className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium">
                 Mastered
               </p>
-              <div className="flex items-baseline gap-2">
-                <p className="text-xl sm:text-2xl font-semibold text-foreground tabular-nums">
-                  {totalMastered.toLocaleString()}
+              {isEmptyDeck ? (
+                <p
+                  className="text-xl sm:text-2xl font-semibold text-muted-foreground tabular-nums"
+                  aria-label="Not yet measured"
+                >
+                  —
                 </p>
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  {masteryRate}%
-                </span>
-              </div>
+              ) : (
+                <div className="flex items-baseline gap-2">
+                  <p className="text-xl sm:text-2xl font-semibold text-foreground tabular-nums">
+                    {totalMastered.toLocaleString()}
+                  </p>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {masteryRate}%
+                  </span>
+                </div>
+              )}
               <p className="text-xs text-muted-foreground hidden sm:block">
-                Long-term retention
+                {isEmptyDeck ? 'Builds after reviews' : 'Long-term retention'}
               </p>
             </div>
 

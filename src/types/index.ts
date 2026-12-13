@@ -3,6 +3,7 @@
 export type CEFRLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
 export type ReviewRating = 'again' | 'hard' | 'good' | 'easy';
 export type StudyMode = 'words' | 'sentences';
+export type StudyFocus = 'difficult';
 export type StudySessionKind = 'scheduled' | 'practice';
 export type FlashcardDirection = 'word_to_meaning' | 'meaning_to_word';
 export type SentencePracticeDirection = 'sentence_to_translation' | 'translation_to_sentence';
