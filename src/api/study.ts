@@ -1,4 +1,4 @@
-import { WordWithState, ReviewRating, StudyMode } from '../types';
+import { WordWithState, ReviewRating, StudyFocus, StudyMode } from '../types';
 import { localRepository } from '../storage/localRepository';
 import { clearCache, getCached, setCached } from './cache';
 import { isMobileApp } from '../platform';
@@ -12,19 +12,23 @@ function getOrigin(): string {
 export async function getStudyQueue(
   folderId?: string,
   mode: StudyMode = 'words',
-  practiceAll = false
+  practiceAll = false,
+  focus?: StudyFocus
 ): Promise<WordWithState[]> {
+  const bypassCache = practiceAll || focus === 'difficult';
   const cacheKey = `study_queue_${folderId || 'all'}_${mode}`;
-  if (!practiceAll) {
+  if (!bypassCache) {
     const cached = getCached<WordWithState[]>(cacheKey);
     if (cached) return cached;
   }
 
   let queue: WordWithState[];
   if (isMobileApp()) {
-    queue = practiceAll
-      ? await localRepository.getStudyQueue(50, folderId, mode, true)
-      : await localRepository.getStudyQueue(50, folderId, mode);
+    queue = focus
+      ? await localRepository.getStudyQueue(50, folderId, mode, practiceAll, focus)
+      : practiceAll
+        ? await localRepository.getStudyQueue(50, folderId, mode, true)
+        : await localRepository.getStudyQueue(50, folderId, mode);
   } else {
     const url = new URL(`${API_BASE}/queue`, getOrigin());
     if (folderId) {
@@ -36,12 +40,15 @@ export async function getStudyQueue(
     if (practiceAll) {
       url.searchParams.append('practiceAll', 'true');
     }
+    if (focus) {
+      url.searchParams.append('focus', focus);
+    }
     const res = await fetch(url.toString());
     if (!res.ok) throw new Error('Failed to fetch study queue');
     queue = await res.json();
   }
 
-  if (!practiceAll) {
+  if (!bypassCache) {
     setCached(cacheKey, queue);
   }
   return queue;

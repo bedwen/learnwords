@@ -15,10 +15,15 @@ import {
   CsvImportResult,
   SyncBundle,
   SyncMergeResult,
+  StudyFocus,
   StudyMode,
 } from '../types';
 import Papa from 'papaparse';
 import { LearningEngine } from '../learning/learningEngine';
+import {
+  compareDifficultWords,
+  isDifficultLearningState,
+} from '../learning/difficultWords';
 import {
   IndexedDbAdapter,
   indexedDbAdapter,
@@ -203,7 +208,8 @@ export class LocalRepository {
     limitOrFolderId: number | string = 50,
     folderIdOrLimit?: string | number,
     mode: StudyMode = 'words',
-    practiceAll = false
+    practiceAll = false,
+    focus?: StudyFocus
   ): Promise<WordWithState[]> {
     let limit = 50;
     let folderId: string | undefined = undefined;
@@ -267,18 +273,20 @@ export class LocalRepository {
         if (!folderIds.includes(folderId)) continue;
       }
 
-      let isDue = true;
-      if (!practiceAll) {
+      let includeCandidate = true;
+      if (focus === 'difficult') {
+        includeCandidate = isDifficultLearningState(state);
+      } else if (!practiceAll) {
         if (actualMode === 'sentences') {
           const sNext = state.sentence_next_review || nowIso;
           const sMastery = state.sentence_mastery ?? 0;
-          isDue = sNext <= nowIso || sMastery === 0;
+          includeCandidate = sNext <= nowIso || sMastery === 0;
         } else {
-          isDue = state.next_review <= nowIso || state.mastery === 0;
+          includeCandidate = state.next_review <= nowIso || state.mastery === 0;
         }
       }
 
-      if (isDue) {
+      if (includeCandidate) {
         candidates.push({
           ...word,
           learning_state: state,
@@ -294,7 +302,11 @@ export class LocalRepository {
           (w.example_sentence?.trim() || '').length > 0 &&
           (w.example_translation?.trim() || '').length > 0
       );
+    }
 
+    if (focus === 'difficult') {
+      candidates.sort(compareDifficultWords);
+    } else if (actualMode === 'sentences') {
       candidates.sort((a, b) => {
         const aIsNew = (a.learning_state.sentence_mastery ?? 0) === 0 ? 1 : 0;
         const bIsNew = (b.learning_state.sentence_mastery ?? 0) === 0 ? 1 : 0;
@@ -1297,7 +1309,7 @@ export class LocalRepository {
     const difficultCandidates: WordWithState[] = [];
     for (const word of activeWords) {
       const state = stateMap.get(word.id);
-      if (state && state.wrong_count > state.correct_count && state.review_count >= 3) {
+      if (state && isDifficultLearningState(state)) {
         difficultCandidates.push({
           ...word,
           learning_state: state,
@@ -1305,11 +1317,7 @@ export class LocalRepository {
         });
       }
     }
-    difficultCandidates.sort((a, b) => {
-      const ratioA = a.learning_state.wrong_count / a.learning_state.review_count;
-      const ratioB = b.learning_state.wrong_count / b.learning_state.review_count;
-      return ratioB - ratioA;
-    });
+    difficultCandidates.sort(compareDifficultWords);
     const difficultWords = difficultCandidates.slice(0, 10);
 
     // 6. Recent Reviews
@@ -1884,8 +1892,9 @@ export const getLocalStudyQueue = (
   limitOrFolderId?: number | string,
   folderIdOrLimit?: string | number,
   mode: StudyMode = 'words',
-  practiceAll = false
-) => localRepository.getStudyQueue(limitOrFolderId, folderIdOrLimit, mode, practiceAll);
+  practiceAll = false,
+  focus?: StudyFocus
+) => localRepository.getStudyQueue(limitOrFolderId, folderIdOrLimit, mode, practiceAll, focus);
 export const processLocalReview = (wordId: string, rating: ReviewRating, mode: StudyMode = 'words') =>
   localRepository.processReview(wordId, rating, mode);
 export const getLocalWords = (params?: Parameters<LocalRepository['getWords']>[0]) =>

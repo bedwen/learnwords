@@ -1,7 +1,11 @@
 import { nanoid } from 'nanoid';
 import crypto from 'crypto';
 import { getDatabase } from '../db';
-import { WordWithState, ReviewRating, StudyMode } from '../../src/types';
+import { WordWithState, ReviewRating, StudyFocus, StudyMode } from '../../src/types';
+import {
+  DIFFICULT_WORD_SQL_CONDITION,
+  isDifficultLearningState,
+} from '../../src/learning/difficultWords';
 import { LearningEngine } from './learningEngine';
 import { WordService } from './words'; // Reusing for fetching WordWithState
 import { FolderService } from './folders';
@@ -57,7 +61,8 @@ export class StudyService {
     limit = 50,
     folderId?: string,
     mode: StudyMode = 'words',
-    practiceAll = false
+    practiceAll = false,
+    focus?: StudyFocus
   ): WordWithState[] {
     const db = getDatabase();
     const now = new Date().toISOString();
@@ -96,7 +101,9 @@ export class StudyService {
       query += ` WHERE w.deleted_at IS NULL`;
     }
 
-    if (!practiceAll) {
+    if (focus === 'difficult') {
+      query += ` AND (${DIFFICULT_WORD_SQL_CONDITION})`;
+    } else if (!practiceAll) {
       if (mode === 'sentences') {
         query += ` AND (ls.sentence_next_review IS NULL OR ls.sentence_next_review <= ? OR COALESCE(ls.sentence_mastery, 0) = 0)`;
         params.push(now);
@@ -108,6 +115,17 @@ export class StudyService {
 
     if (mode === 'sentences') {
       query += ` AND w.example_sentence IS NOT NULL AND length(trim(w.example_sentence)) > 0 AND w.example_translation IS NOT NULL AND length(trim(w.example_translation)) > 0`;
+    }
+
+    if (focus === 'difficult') {
+      query += `
+        ORDER BY
+          (CAST(ls.wrong_count AS FLOAT) / ls.review_count) DESC,
+          ls.wrong_count DESC,
+          ls.next_review ASC
+        LIMIT ?
+      `;
+    } else if (mode === 'sentences') {
       query += `
         ORDER BY 
           CASE WHEN COALESCE(ls.sentence_mastery, 0) = 0 THEN 1 ELSE 0 END,
@@ -127,7 +145,7 @@ export class StudyService {
     const rows = db.prepare(query).all(...params) as any[];
     const folderMap = FolderService.getWordFolderIdsMap(rows.map(r => r.id));
 
-    return rows.map(row => ({
+    const results = rows.map(row => ({
       id: row.id,
       sync_id: row.sync_id || row.id,
       word: row.word,
@@ -158,6 +176,10 @@ export class StudyService {
       },
       folderIds: folderMap.get(row.id) || [],
     }));
+
+    return focus === 'difficult'
+      ? results.filter(word => isDifficultLearningState(word.learning_state))
+      : results;
   }
 
   /**
