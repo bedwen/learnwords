@@ -35,11 +35,80 @@ export const ALLOWED_ORIGINS: readonly string[] = [
 /** Routes that define their own, larger JSON body parser. */
 const CUSTOM_BODY_LIMIT_PATHS = new Set(['/api/data/import', '/api/sync']);
 
+/** Loopback hostnames always allowed in default and LAN modes. */
+export const ALLOWED_LOOPBACK_HOSTS: ReadonlySet<string> = new Set([
+  'localhost',
+  '127.0.0.1',
+  '[::1]',
+]);
+
 /** RFC 1918 private network origin matcher for LAN Wi-Fi sync. */
 const RFC1918_ORIGIN_REGEX = /^https?:\/\/(?:192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(?::\d+)?$/;
 
 /** mDNS (.local) hostname origin matcher for LAN discovery. */
 const MDNS_ORIGIN_REGEX = /^https?:\/\/[a-zA-Z0-9._-]+\.local(?::\d+)?$/i;
+
+/** RFC 1918 private IPv4 hostname matcher for LAN mode Host header validation. */
+const RFC1918_HOST_REGEX =
+  /^(?:192\.168\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)|10\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)|172\.(?:1[6-9]|2\d|3[01])\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))$/;
+
+/** mDNS (.local) hostname matcher for LAN mode Host header validation. */
+const MDNS_HOST_REGEX = /^(?:[a-zA-Z0-9](?:[a-zA-Z0-9_-]*[a-zA-Z0-9])?\.)+local$/i;
+
+function isValidPort(portStr: string): boolean {
+  if (!/^\d{1,5}$/.test(portStr)) return false;
+  const port = Number(portStr);
+  return port >= 1 && port <= 65535;
+}
+
+/**
+ * Parses and normalizes an HTTP Host header value by stripping an optional
+ * valid port and lowercasing the hostname while preserving IPv6 brackets
+ * (e.g. `[::1]:3001` -> `[::1]`). Returns null for missing or malformed values.
+ */
+export function parseHostHeader(rawHost: string | undefined): string | null {
+  if (typeof rawHost !== 'string') return null;
+  const trimmed = rawHost.trim().toLowerCase();
+  if (!trimmed || /\s/.test(trimmed)) return null;
+
+  if (trimmed.startsWith('[')) {
+    const match = /^(\[[^\]]+\])(?::(\d{1,5}))?$/.exec(trimmed);
+    if (!match) return null;
+    const [, ipv6Host, portStr] = match;
+    if (portStr !== undefined && !isValidPort(portStr)) return null;
+    return ipv6Host;
+  }
+
+  if (trimmed.includes('[') || trimmed.includes(']')) return null;
+
+  const colonIndex = trimmed.indexOf(':');
+  if (colonIndex !== -1) {
+    // Reject multiple colons (e.g. unbracketed IPv6 or malformed host:port:extra)
+    if (trimmed.indexOf(':', colonIndex + 1) !== -1) return null;
+    const hostname = trimmed.slice(0, colonIndex);
+    const portStr = trimmed.slice(colonIndex + 1);
+    if (!hostname || !isValidPort(portStr)) return null;
+    return hostname;
+  }
+
+  return trimmed;
+}
+
+/**
+ * Validates whether an HTTP Host header is permitted for the current bind mode.
+ * Always allows loopback hosts; additionally allows RFC 1918 IPv4 and `.local`
+ * mDNS hostnames when `allowLan` is enabled.
+ */
+export function isAllowedHost(rawHost: string | undefined, allowLan = false): boolean {
+  const hostname = parseHostHeader(rawHost);
+  if (!hostname) return false;
+  if (ALLOWED_LOOPBACK_HOSTS.has(hostname)) return true;
+  if (allowLan) {
+    if (RFC1918_HOST_REGEX.test(hostname)) return true;
+    if (MDNS_HOST_REGEX.test(hostname)) return true;
+  }
+  return false;
+}
 
 function isAllowedOrigin(origin: string | undefined): boolean {
   // Requests without an Origin header come from local tools (curl, scripts)
@@ -80,6 +149,23 @@ function securityHeaders(_req: Request, res: Response, next: NextFunction): void
 }
 
 /**
+ * Rejects requests with missing, malformed, or untrusted Host headers before
+ * they reach any route to defend against DNS rebinding attacks.
+ */
+export function createHostGuard(allowLan = false): (req: Request, res: Response, next: NextFunction) => void {
+  return function hostGuard(req: Request, res: Response, next: NextFunction): void {
+    if (!isAllowedHost(req.headers.host, allowLan)) {
+      res.status(403).json({ error: 'Host not allowed' });
+      return;
+    }
+    next();
+  };
+}
+
+/** Default loopback-only Host guard middleware. */
+export const hostGuard = createHostGuard(false);
+
+/**
  * Rejects requests from untrusted browser origins before they reach any route.
  * CORS alone only hides responses; it does not stop "simple" cross-origin
  * requests (e.g. form POSTs) from executing side effects.
@@ -102,11 +188,17 @@ function jsonBodyParser(req: Request, res: Response, next: NextFunction): void {
   standardJsonParser(req, res, next);
 }
 
-export function createApp(): express.Express {
+export interface CreateAppOptions {
+  allowLan?: boolean;
+}
+
+export function createApp(options: CreateAppOptions = {}): express.Express {
   const app = express();
+  const allowLan = Boolean(options.allowLan);
 
   app.disable('x-powered-by');
   app.use(securityHeaders);
+  app.use(createHostGuard(allowLan));
   app.use(originGuard);
   app.use(
     cors({

@@ -1,11 +1,11 @@
 import { getDatabase, initializeSchema, closeDatabase } from './db';
 import { createApp, getLanIpAddress } from './app';
 
-const app = createApp();
 const PORT = 3001;
 
 const isLan = process.argv.includes('--lan');
 const HOST = isLan ? '0.0.0.0' : (process.env.HOST || '127.0.0.1');
+const app = createApp({ allowLan: isLan });
 
 // Initialize database and start server
 const db = getDatabase();
