@@ -16,6 +16,7 @@ import { getFolders } from '../api/folders';
 import { getCached, setCached } from '../api/cache';
 import { getNextIntervalPreviews } from '../learning/learningEngine';
 import { useToast } from '../context/ToastContext';
+import { useBackButtonHandler } from '../context/BackButtonContext';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { SentencePracticeView } from '../components/study/SentencePracticeView';
@@ -111,6 +112,8 @@ export function Study({ folderId }: StudyProps = {}) {
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
+
+  useBackButtonHandler(folderSwitcherOpen, () => setFolderSwitcherOpen(false));
 
   // Study mode: 'words' (default) or 'sentences'
   const currentMode: StudyMode = searchParams.get('mode') === 'sentences' ? 'sentences' : 'words';
@@ -481,7 +484,7 @@ export function Study({ folderId }: StudyProps = {}) {
               type="button"
               onClick={() => navigate('/')}
               aria-label="Exit study session"
-              className="md:hidden inline-flex items-center justify-center h-10 w-10 -ml-2 rounded-lg text-muted-foreground hover:text-foreground active:bg-secondary/70 transition-colors touch-manipulation shrink-0"
+              className="md:hidden inline-flex items-center justify-center h-11 w-11 -ml-2 rounded-lg text-muted-foreground hover:text-foreground active:bg-secondary/70 transition-colors touch-manipulation shrink-0"
             >
               <ArrowLeft className="h-5 w-5" />
             </button>
@@ -491,7 +494,7 @@ export function Study({ folderId }: StudyProps = {}) {
               <button
                 type="button"
                 onClick={() => setFolderSwitcherOpen(!folderSwitcherOpen)}
-                className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-lg text-xs font-medium bg-card hover:bg-secondary/60 border border-border transition-colors text-foreground cursor-pointer touch-manipulation max-w-[165px] sm:max-w-[220px]"
+                className="inline-flex items-center gap-1.5 h-11 md:h-9 px-3 rounded-lg text-xs font-medium bg-card hover:bg-secondary/60 border border-border transition-colors text-foreground cursor-pointer touch-manipulation max-w-[165px] sm:max-w-[220px]"
               >
                 <FolderIcon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                 <span className="truncate">{getActiveFolderName()}</span>
@@ -503,7 +506,7 @@ export function Study({ folderId }: StudyProps = {}) {
                   <button
                     type="button"
                     onClick={() => handleFolderSwitch(undefined)}
-                    className={`w-full text-left px-3.5 py-2 text-xs hover:bg-secondary/70 transition-colors cursor-pointer ${
+                    className={`w-full min-h-[44px] md:min-h-0 flex items-center text-left px-3.5 py-2 text-xs hover:bg-secondary/70 transition-colors cursor-pointer touch-manipulation ${
                       !activeFolderId ? 'text-foreground font-semibold bg-secondary/50' : 'text-muted-foreground'
                     }`}
                   >
@@ -514,7 +517,7 @@ export function Study({ folderId }: StudyProps = {}) {
                       key={f.id}
                       type="button"
                       onClick={() => handleFolderSwitch(f.id)}
-                      className={`w-full text-left px-3.5 py-2 text-xs hover:bg-secondary/70 transition-colors flex items-center gap-2 cursor-pointer ${
+                      className={`w-full min-h-[44px] md:min-h-0 text-left px-3.5 py-2 text-xs hover:bg-secondary/70 transition-colors flex items-center gap-2 cursor-pointer touch-manipulation ${
                         activeFolderId === f.id ? 'text-foreground font-semibold bg-secondary/50' : 'text-muted-foreground'
                       }`}
                     >
@@ -528,7 +531,7 @@ export function Study({ folderId }: StudyProps = {}) {
                   <button
                     type="button"
                     onClick={() => handleFolderSwitch('ungrouped')}
-                    className={`w-full text-left px-3.5 py-2 text-xs hover:bg-secondary/70 transition-colors flex items-center gap-2 cursor-pointer ${
+                    className={`w-full min-h-[44px] md:min-h-0 text-left px-3.5 py-2 text-xs hover:bg-secondary/70 transition-colors flex items-center gap-2 cursor-pointer touch-manipulation ${
                       activeFolderId === 'ungrouped' ? 'text-foreground font-semibold bg-secondary/50' : 'text-muted-foreground'
                     }`}
                   >
@@ -543,7 +546,7 @@ export function Study({ folderId }: StudyProps = {}) {
             <button
               type="button"
               onClick={toggleMode}
-              className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-lg text-xs font-medium bg-card hover:bg-secondary/60 border border-border transition-colors text-foreground cursor-pointer touch-manipulation shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 h-11 min-w-[44px] md:h-9 md:min-w-0 px-2.5 sm:px-3 rounded-lg text-xs font-medium bg-card hover:bg-secondary/60 border border-border transition-colors text-foreground cursor-pointer touch-manipulation shrink-0"
               title={currentMode === 'words' ? 'Switch to Sentence Practice' : 'Switch to Word Flashcards'}
             >
               {currentMode === 'words' ? (

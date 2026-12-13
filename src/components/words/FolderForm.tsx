@@ -69,7 +69,7 @@ export function FolderForm({ initialData, onSubmit, onCancel }: FolderFormProps)
               key={c}
               type="button"
               onClick={() => { setColor(c); setShowCustom(false); }}
-              className={`w-9 h-9 rounded-lg border-2 transition-transform cursor-pointer touch-manipulation ${
+              className={`w-11 h-11 md:w-9 md:h-9 rounded-lg border-2 transition-transform cursor-pointer touch-manipulation ${
                 color === c && !showCustom ? 'border-foreground scale-105' : 'border-transparent'
               }`}
               style={{ backgroundColor: c }}
@@ -80,7 +80,7 @@ export function FolderForm({ initialData, onSubmit, onCancel }: FolderFormProps)
           <button
             type="button"
             onClick={() => setShowCustom(!showCustom)}
-            className="w-9 h-9 rounded-lg border-2 border-dashed border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:border-foreground/40 transition-colors text-xs cursor-pointer touch-manipulation"
+            className="w-11 h-11 md:w-9 md:h-9 rounded-lg border-2 border-dashed border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:border-foreground/40 transition-colors text-xs cursor-pointer touch-manipulation"
             title="Custom color"
           >
             +

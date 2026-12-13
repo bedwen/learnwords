@@ -568,7 +568,7 @@ export function DataManagement() {
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="h-7 px-2.5 text-xs gap-1.5"
+                      className="md:h-7 px-2.5 text-xs gap-1.5"
                       onClick={() => {
                         if (navigator?.clipboard?.writeText) {
                           navigator.clipboard.writeText(desktopPeerUrl).then(() => {
@@ -611,7 +611,7 @@ export function DataManagement() {
                     variant="secondary"
                     onClick={handleTestPeerConnection}
                     disabled={isLanSyncing || isTestingPeer || isProcessing}
-                    className="sm:w-44 gap-2"
+                    className="w-full sm:w-44 gap-2"
                   >
                     <Wifi className="h-4 w-4" />
                     <span>{isTestingPeer ? 'Testing...' : 'Test Connection'}</span>
@@ -619,7 +619,7 @@ export function DataManagement() {
                   <Button
                     onClick={handleLanSync}
                     disabled={isLanSyncing || isTestingPeer || isProcessing}
-                    className="flex-1 gap-2"
+                    className="w-full sm:flex-1 gap-2"
                   >
                     <RefreshCw className={`h-4 w-4 ${isLanSyncing ? 'animate-spin' : ''}`} />
                     <span>

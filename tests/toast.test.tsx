@@ -7,7 +7,9 @@ import { ErrorBoundary, ErrorFallback } from '../src/components/ui/ErrorBoundary
 describe('ToastContainer', () => {
   it('renders nothing but the container when there are no toasts', () => {
     const html = renderToStaticMarkup(<ToastContainer toasts={[]} onDismiss={() => {}} />);
-    expect(html).toContain('fixed bottom-6 right-6');
+    expect(html).toContain('fixed bottom-[calc(var(--mobile-nav-height)+0.75rem+env(safe-area-inset-bottom,0px))]');
+    expect(html).toContain('md:bottom-6');
+    expect(html).toContain('md:right-6');
     expect(html).not.toContain('data-toast-type');
   });
 

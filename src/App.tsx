@@ -1,7 +1,5 @@
-import { useEffect, useRef } from 'react';
-import { Routes, Route, Navigate, NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
-import { Capacitor } from '@capacitor/core';
-import { App as CapacitorApp } from '@capacitor/app';
+import { useEffect } from 'react';
+import { Routes, Route, Navigate, NavLink, Link, useLocation } from 'react-router-dom';
 import {
   Home as HomeIcon,
   BookOpen,
@@ -19,6 +17,7 @@ import { DataManagement } from './pages/DataManagement';
 import { ThemeToggle } from './components/ui/ThemeToggle';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { ToastProvider, useToast } from './context/ToastContext';
+import { BackButtonProvider } from './context/BackButtonContext';
 import { isLocalDatabaseInitialized, hydrateLocalDatabase } from './storage/syncHydrator';
 import { checkAndMigrateDesktopData } from './storage/desktopMigration';
 import { isMobileApp } from './platform';
@@ -27,43 +26,8 @@ import { cn } from './lib/utils';
 
 function AppContent() {
   const location = useLocation();
-  const navigate = useNavigate();
-  const locationRef = useRef(location);
-  locationRef.current = location;
   const isStudy = location.pathname.startsWith('/study');
   const toast = useToast();
-
-  // Android hardware Back button handling (native Capacitor platforms only)
-  useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return;
-
-    let listenerHandle: { remove: () => Promise<void> } | null = null;
-    let cancelled = false;
-
-    CapacitorApp.addListener('backButton', ({ canGoBack }) => {
-      const currentPath = locationRef.current.pathname;
-      if (currentPath !== '/' && currentPath !== '/home') {
-        if (canGoBack || window.history.length > 1) {
-          navigate(-1);
-        } else {
-          navigate('/', { replace: true });
-        }
-      } else {
-        CapacitorApp.exitApp();
-      }
-    }).then((handle) => {
-      if (cancelled) {
-        handle.remove();
-      } else {
-        listenerHandle = handle;
-      }
-    });
-
-    return () => {
-      cancelled = true;
-      listenerHandle?.remove();
-    };
-  }, [navigate]);
 
   useEffect(() => {
     if (isMobileApp()) {
@@ -142,7 +106,7 @@ function AppContent() {
 
   const mobileNavLinkClass = ({ isActive }: { isActive: boolean }) =>
     cn(
-      'relative flex flex-col items-center justify-center flex-1 min-h-[54px] py-1.5 px-1 text-[11px] font-medium transition-colors duration-150 touch-manipulation',
+      'relative flex flex-col items-center justify-center flex-1 min-h-[var(--mobile-nav-height)] py-1.5 px-1 text-[11px] font-medium transition-colors duration-150 touch-manipulation',
       isActive
         ? 'text-primary font-semibold'
         : 'text-muted-foreground active:text-foreground'
@@ -160,7 +124,7 @@ function AppContent() {
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="flex justify-between items-center h-14">
               <div className="flex items-center">
-                <Link to="/" className="flex items-center gap-2 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md">
+                <Link to="/" className="inline-flex items-center gap-2 min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md touch-manipulation">
                   <img src={logo} alt="LearnWords" className="h-7 sm:h-8 w-auto dark:hidden" />
                   <img src={logoDark} alt="LearnWords" className="h-7 sm:h-8 w-auto hidden dark:block" />
                 </Link>
@@ -208,7 +172,7 @@ function AppContent() {
             'w-full max-w-6xl mx-auto flex-1',
             isStudy
               ? 'px-0 py-0 md:px-6 lg:px-8 md:py-6'
-              : 'px-4 sm:px-6 lg:px-8 py-4 md:py-8 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:pb-10'
+              : 'px-4 sm:px-6 lg:px-8 py-4 md:py-8 pb-[calc(var(--mobile-nav-height)+1.75rem+env(safe-area-inset-bottom,0px))] md:pb-10'
           )}
         >
           <ErrorBoundary>
@@ -310,7 +274,9 @@ function AppContent() {
 export function App() {
   return (
     <ToastProvider>
-      <AppContent />
+      <BackButtonProvider>
+        <AppContent />
+      </BackButtonProvider>
     </ToastProvider>
   );
 }

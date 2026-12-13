@@ -14,7 +14,7 @@ interface ToastContainerProps {
 export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
   return (
     <div
-      className="fixed bottom-6 right-6 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"
+      className="fixed bottom-[calc(var(--mobile-nav-height)+0.75rem+env(safe-area-inset-bottom,0px))] md:bottom-6 left-4 right-4 md:left-auto md:right-6 z-50 flex flex-col gap-2 md:max-w-sm pointer-events-none"
       aria-live="polite"
       aria-atomic="false"
     >
@@ -32,7 +32,7 @@ export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
           <button
             type="button"
             onClick={() => onDismiss(toast.id)}
-            className="shrink-0 inline-flex items-center justify-center h-8 w-8 -mr-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors text-lg leading-none touch-manipulation"
+            className="shrink-0 inline-flex items-center justify-center h-11 w-11 md:h-8 md:w-8 -mr-2 md:-mr-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors text-lg leading-none touch-manipulation"
             aria-label="Dismiss notification"
           >
             ×

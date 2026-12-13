@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { useBackButtonHandler } from '../../context/BackButtonContext';
 
 export interface ModalProps {
   isOpen: boolean;
@@ -12,6 +13,8 @@ export interface ModalProps {
 }
 
 export function Modal({ isOpen, onClose, title, description, children, className = '' }: ModalProps) {
+  useBackButtonHandler(isOpen, onClose);
+
   useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -61,7 +64,7 @@ export function Modal({ isOpen, onClose, title, description, children, className
           </div>
           <button
             onClick={onClose}
-            className="inline-flex items-center justify-center h-11 w-11 sm:h-9 sm:w-9 -mr-2 -mt-2 sm:-mr-1.5 sm:-mt-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors focus:outline-none focus:ring-2 focus:ring-ring touch-manipulation shrink-0"
+            className="inline-flex items-center justify-center h-11 w-11 md:h-9 md:w-9 -mr-2 -mt-2 md:-mr-1.5 md:-mt-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors focus:outline-none focus:ring-2 focus:ring-ring touch-manipulation shrink-0"
             aria-label="Close modal"
           >
             <X className="h-4 w-4" />

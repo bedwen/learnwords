@@ -172,7 +172,7 @@ export function Home() {
             <div className="flex flex-col sm:flex-row gap-3 shrink-0">
               <Button
                 size="lg"
-                className="min-h-[48px] sm:min-w-[180px] gap-2"
+                className="w-full sm:w-auto min-h-[48px] sm:min-w-[180px] gap-2"
                 onClick={() => navigate('/study')}
               >
                 <GraduationCap className="h-4 w-4" />
@@ -181,7 +181,7 @@ export function Home() {
               <Button
                 variant="outline"
                 size="lg"
-                className="min-h-[48px] gap-2"
+                className="w-full sm:w-auto min-h-[48px] gap-2"
                 onClick={() => navigate('/words')}
               >
                 <BookOpen className="h-4 w-4" />
@@ -332,7 +332,7 @@ export function Home() {
             <button
               type="button"
               onClick={() => navigate('/words')}
-              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline cursor-pointer"
+              className="inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 px-2 -mr-2 md:px-0 md:mr-0 text-xs font-medium text-primary hover:underline cursor-pointer touch-manipulation"
             >
               <span>All words</span>
               <ArrowRight className="h-3.5 w-3.5" />
@@ -350,7 +350,7 @@ export function Home() {
                   key={stat.level}
                   type="button"
                   onClick={() => navigate(`/words?level=${stat.level}`)}
-                  className="w-full py-3 first:pt-1 last:pb-1 flex items-center gap-4 text-left hover:bg-secondary/40 -mx-2 px-2 rounded-lg transition-colors cursor-pointer touch-manipulation"
+                  className="w-full min-h-[44px] md:min-h-0 py-3 md:first:pt-1 md:last:pb-1 flex items-center gap-4 text-left hover:bg-secondary/40 -mx-2 px-2 rounded-lg transition-colors cursor-pointer touch-manipulation"
                 >
                   <span className="w-7 text-xs font-semibold tracking-wide text-foreground shrink-0">
                     {stat.level}

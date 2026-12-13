@@ -23,28 +23,28 @@ export function FolderCard({ folder, onClick, onEdit, onDelete }: FolderCardProp
       />
 
       {/* Edit / Delete actions (always accessible on touch devices, hover on desktop) */}
-      <div className="absolute top-2 right-2 sm:top-3 sm:right-3 flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity">
+      <div className="absolute top-1/2 -translate-y-1/2 right-3 md:top-3 md:translate-y-0 flex items-center gap-1.5 md:gap-0.5 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 transition-opacity">
         <button
           type="button"
           onClick={onEdit}
-          className="inline-flex items-center justify-center h-11 w-11 sm:h-8 sm:w-8 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors cursor-pointer touch-manipulation"
+          className="inline-flex items-center justify-center h-11 w-11 md:h-8 md:w-8 rounded-xl md:rounded-lg bg-secondary/60 md:bg-transparent hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors cursor-pointer touch-manipulation"
           title="Edit folder"
           aria-label={`Edit ${folder.name}`}
         >
-          <Pencil className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+          <Pencil className="h-4 w-4 md:h-3.5 md:w-3.5" />
         </button>
         <button
           type="button"
           onClick={onDelete}
-          className="inline-flex items-center justify-center h-11 w-11 sm:h-8 sm:w-8 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors cursor-pointer touch-manipulation"
+          className="inline-flex items-center justify-center h-11 w-11 md:h-8 md:w-8 rounded-xl md:rounded-lg bg-secondary/60 md:bg-transparent hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors cursor-pointer touch-manipulation"
           title="Delete folder"
           aria-label={`Delete ${folder.name}`}
         >
-          <Trash2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+          <Trash2 className="h-4 w-4 md:h-3.5 md:w-3.5" />
         </button>
       </div>
 
-      <div className="pl-2.5 pr-24 sm:pr-12 flex items-center gap-3.5 min-w-0">
+      <div className="pl-2.5 pr-24 md:pr-12 flex items-center gap-3.5 min-w-0">
         <div
           className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-border/60"
           style={{ backgroundColor: `${folder.color}16` }}

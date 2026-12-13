@@ -31,6 +31,7 @@ import { WordsFilterBar } from '../components/words/WordsFilterBar';
 import { WordsTable } from '../components/words/WordsTable';
 import { BatchActionBar } from '../components/words/BatchActionBar';
 import { useToast } from '../context/ToastContext';
+import { useBackButtonHandler } from '../context/BackButtonContext';
 
 const CEFR_OPTIONS: { value: CEFRLevel; label: string }[] = [
   { value: 'A1', label: 'A1' },
@@ -233,6 +234,13 @@ export function Words() {
     clearSelection();
     fetchFolders();
   };
+
+  // Android hardware Back LIFO handlers:
+  // 1. Open folder registered first -> exits folder back to grid
+  // 2. Batch selection registered second -> clears selection before exiting folder
+  // (Open Modals register after these, so Modals always close first)
+  useBackButtonHandler(activeFolderId !== null, goBack);
+  useBackButtonHandler(selectedWordIds.size > 0, clearSelection);
 
   // Word CRUD handlers
   const handleAddWordClick = () => {
