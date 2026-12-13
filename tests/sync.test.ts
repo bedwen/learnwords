@@ -926,5 +926,115 @@ describe('LAN Peer Sync & Smart Merge', () => {
       const savedReviews = await adapter.getAll('review_history');
       expect(savedReviews).toHaveLength(1);
     });
+
+    it('preserves separate word and sentence mastery states across SyncService.mergeSyncBundle and handles legacy mode-less records', () => {
+      const word = WordService.createWord({
+        word: 'resilient',
+        meaning: 'able to recover quickly',
+        level: 'C1',
+        example_sentence: 'She remained resilient under pressure.',
+        example_translation: 'She recovered quickly under pressure.',
+      });
+
+      const incomingBundle: SyncBundle = {
+        version: 1,
+        deviceId: 'remote-mobile',
+        exportedAt: '2026-03-05T00:00:00.000Z',
+        words: [word],
+        folders: [],
+        word_folders: [],
+        review_history: [
+          // Legacy mode-less record (defaults to 'words')
+          {
+            id: 'sync-r1',
+            sync_id: 'sync-r1',
+            word_id: word.id,
+            rating: 'good',
+            mastery_before: 0,
+            mastery_after: 1,
+            interval_step_before: 0,
+            interval_step_after: 1,
+            reviewed_at: '2026-01-01T10:00:00.000Z',
+          },
+          {
+            id: 'sync-r2',
+            sync_id: 'sync-r2',
+            word_id: word.id,
+            rating: 'good',
+            mode: 'words',
+            mastery_before: 1,
+            mastery_after: 2,
+            interval_step_before: 1,
+            interval_step_after: 2,
+            reviewed_at: '2026-01-05T10:00:00.000Z',
+          },
+          {
+            id: 'sync-r3',
+            sync_id: 'sync-r3',
+            word_id: word.id,
+            rating: 'good',
+            mode: 'words',
+            mastery_before: 2,
+            mastery_after: 3,
+            interval_step_before: 2,
+            interval_step_after: 3,
+            reviewed_at: '2026-01-12T10:00:00.000Z',
+          },
+          {
+            id: 'sync-r4',
+            sync_id: 'sync-r4',
+            word_id: word.id,
+            rating: 'good',
+            mode: 'words',
+            mastery_before: 3,
+            mastery_after: 3,
+            interval_step_before: 3,
+            interval_step_after: 4,
+            reviewed_at: '2026-01-27T10:00:00.000Z',
+          },
+          {
+            id: 'sync-r5-sent',
+            sync_id: 'sync-r5-sent',
+            word_id: word.id,
+            rating: 'again',
+            mode: 'sentences',
+            mastery_before: 0,
+            mastery_after: 1,
+            interval_step_before: 0,
+            interval_step_after: 0,
+            reviewed_at: '2026-02-02T10:00:00.000Z',
+          },
+          {
+            id: 'sync-r6',
+            sync_id: 'sync-r6',
+            word_id: word.id,
+            rating: 'good',
+            mode: 'words',
+            mastery_before: 3,
+            mastery_after: 4,
+            interval_step_before: 4,
+            interval_step_after: 5,
+            reviewed_at: '2026-03-01T10:00:00.000Z',
+          },
+        ],
+      };
+
+      const { result, serverBundle } = SyncService.mergeSyncBundle(incomingBundle);
+      expect(result.success).toBe(true);
+      expect(result.reviewsMerged).toBe(6);
+
+      const updated = WordService.getWordById(word.id)!;
+      expect(updated.learning_state.mastery).toBe(4);
+      expect(updated.learning_state.interval_step).toBe(5);
+      expect(updated.learning_state.sentence_mastery).toBe(1);
+      expect(updated.learning_state.sentence_interval_step).toBe(0);
+      expect(updated.learning_state.sentence_last_reviewed).toBe('2026-02-02T10:00:00.000Z');
+
+      // Re-exported bundle carries normalized mode on all review_history rows
+      const exportedSent = serverBundle.review_history.find((r) => r.sync_id === 'sync-r5-sent');
+      const exportedLegacy = serverBundle.review_history.find((r) => r.sync_id === 'sync-r1');
+      expect(exportedSent?.mode).toBe('sentences');
+      expect(exportedLegacy?.mode).toBe('words');
+    });
   });
 });

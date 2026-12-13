@@ -89,6 +89,12 @@ describe('Database Schema', () => {
           );
         `);
 
+        legacyDb.exec(`
+          INSERT INTO words (id, word, meaning, level) VALUES ('legacy-w1', 'tenacious', 'persistent', 'C1');
+          INSERT INTO review_history (id, word_id, rating, mastery_before, mastery_after, interval_step_before, interval_step_after)
+          VALUES ('legacy-r1', 'legacy-w1', 'good', 0, 1, 0, 1);
+        `);
+
         expect(() => initializeSchema(legacyDb)).not.toThrow();
 
         const wordCols = (legacyDb.prepare('PRAGMA table_info(words)').all() as { name: string }[]).map((c) => c.name);
@@ -101,11 +107,16 @@ describe('Database Schema', () => {
 
         const reviewCols = (legacyDb.prepare('PRAGMA table_info(review_history)').all() as { name: string }[]).map((c) => c.name);
         expect(reviewCols).toContain('sync_id');
+        expect(reviewCols).toContain('mode');
+
+        const legacyRow = legacyDb.prepare('SELECT mode FROM review_history WHERE id = ?').get('legacy-r1') as { mode: string };
+        expect(legacyRow.mode).toBe('words');
 
         const legacyIndexes = (
           legacyDb.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%'").all() as Array<{ name: string }>
         ).map((i) => i.name);
         expect(legacyIndexes).toContain('idx_words_word_nocase_active');
+        expect(legacyIndexes).toContain('idx_review_history_word_id_mode');
       } finally {
         legacyDb.close();
       }

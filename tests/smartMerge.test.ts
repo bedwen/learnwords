@@ -849,4 +849,110 @@ describe('SyncBundle Integration & LocalRepository Roundtrip', () => {
     const postMismatched = postStates.find((s) => s.word_id === mismatchedWord.id)!;
     expect(postMismatched.review_count).toBe(1);
   });
+
+  it('partitions word and sentence reviews into separate mastery states and defaults legacy rows to words', async () => {
+    const word: Word = {
+      id: 'w-mixed',
+      sync_id: 'sync-w-mixed',
+      word: 'tenacious',
+      meaning: 'persistent',
+      level: 'C1',
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: 1000,
+      deleted_at: null,
+    };
+
+    const mixedReviews: LocalReviewHistoryRecord[] = [
+      // Legacy mode-less records default to 'words'
+      {
+        id: 'r1',
+        sync_id: 'sr1',
+        word_id: word.id,
+        rating: 'good',
+        mastery_before: 0,
+        mastery_after: 1,
+        interval_step_before: 0,
+        interval_step_after: 1,
+        reviewed_at: '2026-01-02T10:00:00.000Z',
+      },
+      {
+        id: 'r2',
+        sync_id: 'sr2',
+        word_id: word.id,
+        rating: 'good',
+        mode: 'words',
+        mastery_before: 1,
+        mastery_after: 2,
+        interval_step_before: 1,
+        interval_step_after: 2,
+        reviewed_at: '2026-01-06T10:00:00.000Z',
+      },
+      {
+        id: 'r3',
+        sync_id: 'sr3',
+        word_id: word.id,
+        rating: 'good',
+        mode: 'words',
+        mastery_before: 2,
+        mastery_after: 3,
+        interval_step_before: 2,
+        interval_step_after: 3,
+        reviewed_at: '2026-01-14T10:00:00.000Z',
+      },
+      {
+        id: 'r4',
+        sync_id: 'sr4',
+        word_id: word.id,
+        rating: 'good',
+        mode: 'words',
+        mastery_before: 3,
+        mastery_after: 3,
+        interval_step_before: 3,
+        interval_step_after: 4,
+        reviewed_at: '2026-01-30T10:00:00.000Z',
+      },
+      // Interleaved sentence practice failure must NOT break flashcard mastery streak
+      {
+        id: 'r5-sent',
+        sync_id: 'sr5-sent',
+        word_id: word.id,
+        rating: 'again',
+        mode: 'sentences',
+        mastery_before: 0,
+        mastery_after: 1,
+        interval_step_before: 0,
+        interval_step_after: 0,
+        reviewed_at: '2026-02-01T10:00:00.000Z',
+      },
+      {
+        id: 'r6',
+        sync_id: 'sr6',
+        word_id: word.id,
+        rating: 'good',
+        mode: 'words',
+        mastery_before: 3,
+        mastery_after: 4,
+        interval_step_before: 4,
+        interval_step_after: 5,
+        reviewed_at: '2026-03-02T10:00:00.000Z',
+      },
+    ];
+
+    const state = harmonizeWordLearningState(word, undefined, mixedReviews);
+
+    // Flashcard state reaches Mastered (4) despite sentence 'again'
+    expect(state.mastery).toBe(4);
+    expect(state.interval_step).toBe(5);
+    expect(state.last_reviewed).toBe('2026-03-02T10:00:00.000Z');
+
+    // Sentence state reflects only the single sentence 'again' review
+    expect(state.sentence_mastery).toBe(1);
+    expect(state.sentence_interval_step).toBe(0);
+    expect(state.sentence_last_reviewed).toBe('2026-02-01T10:00:00.000Z');
+
+    // Aggregate counters cover all 6 reviews
+    expect(state.review_count).toBe(6);
+    expect(state.correct_count).toBe(5);
+    expect(state.wrong_count).toBe(1);
+  });
 });

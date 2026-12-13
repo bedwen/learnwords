@@ -1178,6 +1178,97 @@ describe('LocalRepository & Autonomous Client-Side Storage', () => {
       expect(reimportResult.imported).toBe(0);
       expect(reimportResult.skipped).toBe(3);
     });
+
+    it('tags review_history rows by mode, isolates flashcard mastery from sentence failures, and migrates legacy rows', async () => {
+      const word = await repo.createWord({
+        word: 'tenacious',
+        meaning: 'holding firmly to a purpose; persistent',
+        level: 'C1',
+        example_sentence: 'Her tenacious effort paid off.',
+        example_translation: 'Her persistent effort succeeded.',
+      });
+
+      // Put word at Strong (mastery=3), interval_step=3 (next good -> step 4 = 30d), due in the past
+      const pastDue = '2025-01-01T00:00:00.000Z';
+      await adapter.put('learning_states', {
+        ...word.learning_state,
+        mastery: 3,
+        interval_step: 3,
+        next_review: pastDue,
+        sentence_next_review: pastDue,
+      });
+
+      // Seed 4 prior successful word reviews (including 1 legacy mode-less row) across 3 distinct days
+      await adapter.putMany('review_history', [
+        {
+          id: 'lr1',
+          sync_id: 'lsr1',
+          word_id: word.id,
+          rating: 'good',
+          mastery_before: 0,
+          mastery_after: 1,
+          interval_step_before: 0,
+          interval_step_after: 1,
+          reviewed_at: '2025-01-01T10:00:00.000Z',
+        } as any,
+        {
+          id: 'lr2',
+          sync_id: 'lsr2',
+          word_id: word.id,
+          rating: 'good',
+          mode: 'words',
+          mastery_before: 1,
+          mastery_after: 2,
+          interval_step_before: 1,
+          interval_step_after: 2,
+          reviewed_at: '2025-01-05T10:00:00.000Z',
+        },
+        {
+          id: 'lr3',
+          sync_id: 'lsr3',
+          word_id: word.id,
+          rating: 'good',
+          mode: 'words',
+          mastery_before: 2,
+          mastery_after: 3,
+          interval_step_before: 2,
+          interval_step_after: 3,
+          reviewed_at: '2025-01-10T10:00:00.000Z',
+        },
+        {
+          id: 'lr4',
+          sync_id: 'lsr4',
+          word_id: word.id,
+          rating: 'good',
+          mode: 'words',
+          mastery_before: 3,
+          mastery_after: 3,
+          interval_step_before: 3,
+          interval_step_after: 3,
+          reviewed_at: '2025-01-15T10:00:00.000Z',
+        },
+      ]);
+
+      // Verify migrateExistingRecords backfills legacy mode-less row to 'words'
+      await adapter.migrateExistingRecords();
+      const migratedLegacy = await adapter.get<any>('review_history', 'lr1');
+      expect(migratedLegacy.mode).toBe('words');
+
+      // Fail in Sentence Practice with 'again' and 'hard'
+      await repo.processReview(word.id, 'again', 'sentences');
+      await repo.processReview(word.id, 'hard', 'sentences');
+
+      // Succeed in Word Flashcards -> must still promote to Mastered (4)
+      const promoted = await repo.processReview(word.id, 'good', 'words');
+      expect(promoted.learning_state.interval_step).toBe(4);
+      expect(promoted.learning_state.mastery).toBe(4);
+
+      const allHistory = await adapter.queryByIndex<any>('review_history', 'word_id', word.id);
+      const sentenceRows = allHistory.filter((r) => r.mode === 'sentences');
+      const wordRows = allHistory.filter((r) => r.mode === 'words');
+      expect(sentenceRows).toHaveLength(2);
+      expect(wordRows).toHaveLength(5);
+    });
   });
 });
 

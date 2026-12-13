@@ -178,12 +178,12 @@ export class StudyService {
 
     const state = word.learning_state;
 
-    // Fetch history
+    // Fetch history filtered by active study mode (legacy rows default to 'words')
     const historyRows = db.prepare(`
-      SELECT rating, reviewed_at FROM review_history
-      WHERE word_id = ?
+      SELECT rating, reviewed_at, COALESCE(mode, 'words') as mode FROM review_history
+      WHERE word_id = ? AND COALESCE(mode, 'words') = ?
       ORDER BY reviewed_at ASC
-    `).all(wordId) as { rating: ReviewRating, reviewed_at: string }[];
+    `).all(wordId, mode) as { rating: ReviewRating; reviewed_at: string; mode: StudyMode }[];
 
     // Prepare counters
     const isCorrect = rating === 'good' || rating === 'easy';
@@ -193,8 +193,8 @@ export class StudyService {
     const newConsecutive = isCorrect ? state.consecutive_correct + 1 : 0;
 
     const insertHistory = db.prepare(`
-      INSERT INTO review_history (id, sync_id, word_id, rating, mastery_before, mastery_after, interval_step_before, interval_step_after, reviewed_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO review_history (id, sync_id, word_id, rating, mode, mastery_before, mastery_after, interval_step_before, interval_step_after, reviewed_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     if (mode === 'sentences') {
@@ -256,6 +256,7 @@ export class StudyService {
           crypto.randomUUID(),
           wordId,
           rating,
+          'sentences',
           sentenceState.mastery,
           newSentenceEngineState.mastery,
           sentenceState.interval_step,
@@ -304,6 +305,7 @@ export class StudyService {
           crypto.randomUUID(),
           wordId,
           rating,
+          'words',
           state.mastery,
           newEngineState.mastery,
           state.interval_step,

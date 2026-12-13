@@ -5,6 +5,7 @@ import {
   SyncBundle,
   SyncMergeResult,
   LearningState,
+  StudyMode,
 } from '../types';
 import {
   IndexedDbAdapter,
@@ -235,6 +236,10 @@ export function mergeFolders(
   };
 }
 
+export function normalizeReviewMode(mode?: string | null): StudyMode {
+  return mode === 'sentences' ? 'sentences' : 'words';
+}
+
 /**
  * Pure deterministic review history union:
  * Merges reviews across mobile and desktop losslessly with deduplication by sync_id.
@@ -253,17 +258,22 @@ export function mergeReviews(
   const affectedWordIds = new Set<string>();
 
   for (const r of localReviews) {
+    const mode = normalizeReviewMode(r.mode);
     if (r.sync_id) {
       existingSyncIds.add(r.sync_id);
     }
-    existingKeys.add(`${r.word_id}_${r.reviewed_at}_${r.rating}`);
-    merged.push(r);
+    existingKeys.add(`${r.word_id}_${r.reviewed_at}_${r.rating}_${mode}`);
+    merged.push({
+      ...r,
+      mode,
+    });
   }
 
   let added = 0;
 
   for (const r of incomingReviews) {
-    const key = `${r.word_id}_${r.reviewed_at}_${r.rating}`;
+    const mode = normalizeReviewMode(r.mode);
+    const key = `${r.word_id}_${r.reviewed_at}_${r.rating}_${mode}`;
     if (r.sync_id && existingSyncIds.has(r.sync_id)) {
       continue;
     }
@@ -279,6 +289,7 @@ export function mergeReviews(
       ...r,
       id: r.id || generateSyncId(),
       sync_id: reviewSyncId,
+      mode,
     });
     affectedWordIds.add(r.word_id);
     added++;
@@ -417,23 +428,55 @@ export function harmonizeWordLearningState(
     ? reviews
     : [...reviews].sort((a, b) => a.reviewed_at.localeCompare(b.reviewed_at));
 
-  const replay = LearningEngine.replayHistory(sorted)!;
+  const wordReviews: LocalReviewHistoryRecord[] = [];
+  const sentenceReviews: LocalReviewHistoryRecord[] = [];
+  for (let i = 0; i < sorted.length; i++) {
+    const rev = sorted[i];
+    if (normalizeReviewMode(rev.mode) === 'sentences') {
+      sentenceReviews.push(rev);
+    } else {
+      wordReviews.push(rev);
+    }
+  }
+
+  const wordReplay = wordReviews.length > 0 ? LearningEngine.replayHistory(wordReviews) : null;
+  const sentenceReplay =
+    sentenceReviews.length > 0 ? LearningEngine.replayHistory(sentenceReviews) : null;
+  const defaultTime = word.created_at || sorted[0].reviewed_at;
+
+  let consecutiveCorrect = 0;
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    const rating = sorted[i].rating;
+    if (rating === 'good' || rating === 'easy') {
+      consecutiveCorrect++;
+    } else {
+      break;
+    }
+  }
 
   return {
     id: existingState?.id || generateSyncId(),
     word_id: word.id,
-    mastery: replay.mastery,
-    interval_step: replay.interval_step,
-    next_review: replay.next_review,
-    last_reviewed: replay.last_reviewed,
-    review_count: replay.review_count,
-    correct_count: replay.correct_count,
-    wrong_count: replay.wrong_count,
-    consecutive_correct: replay.consecutive_correct,
-    sentence_mastery: existingState?.sentence_mastery ?? 0,
-    sentence_interval_step: existingState?.sentence_interval_step ?? 0,
-    sentence_next_review: existingState?.sentence_next_review ?? (word.created_at || sorted[0].reviewed_at),
-    sentence_last_reviewed: existingState?.sentence_last_reviewed ?? null,
+    mastery: wordReplay ? wordReplay.mastery : (existingState?.mastery ?? 0),
+    interval_step: wordReplay ? wordReplay.interval_step : (existingState?.interval_step ?? 0),
+    next_review: wordReplay ? wordReplay.next_review : (existingState?.next_review ?? defaultTime),
+    last_reviewed: wordReplay ? wordReplay.last_reviewed : (existingState?.last_reviewed ?? null),
+    review_count: sorted.length,
+    correct_count: (wordReplay?.correct_count ?? 0) + (sentenceReplay?.correct_count ?? 0),
+    wrong_count: (wordReplay?.wrong_count ?? 0) + (sentenceReplay?.wrong_count ?? 0),
+    consecutive_correct: consecutiveCorrect,
+    sentence_mastery: sentenceReplay
+      ? sentenceReplay.mastery
+      : (existingState?.sentence_mastery ?? 0),
+    sentence_interval_step: sentenceReplay
+      ? sentenceReplay.interval_step
+      : (existingState?.sentence_interval_step ?? 0),
+    sentence_next_review: sentenceReplay
+      ? sentenceReplay.next_review
+      : (existingState?.sentence_next_review ?? defaultTime),
+    sentence_last_reviewed: sentenceReplay
+      ? sentenceReplay.last_reviewed
+      : (existingState?.sentence_last_reviewed ?? null),
   };
 }
 

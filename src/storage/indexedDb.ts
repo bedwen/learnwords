@@ -1,7 +1,7 @@
 import { Word, LearningState, Folder, LocalReviewHistoryRecord } from '../types';
 
 export const DB_NAME = 'learnwords_local';
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 
 export type StoreName =
   | 'words'
@@ -419,6 +419,9 @@ export class IndexedDbAdapter {
             if (!rhStore.indexNames.contains('sync_id')) {
               rhStore.createIndex('sync_id', 'sync_id', { unique: true });
             }
+            if (!rhStore.indexNames.contains('mode')) {
+              rhStore.createIndex('mode', 'mode', { unique: false });
+            }
           }
 
           // 4. folders: named, colored word groups
@@ -548,8 +551,16 @@ export class IndexedDbAdapter {
       const reviews = await this.getAll<any>('review_history');
       const updatedReviews: LocalReviewHistoryRecord[] = [];
       for (const r of reviews) {
+        let changed = false;
         if (!r.sync_id) {
           r.sync_id = generateUuid();
+          changed = true;
+        }
+        if (r.mode !== 'words' && r.mode !== 'sentences') {
+          r.mode = 'words';
+          changed = true;
+        }
+        if (changed) {
           updatedReviews.push(r);
         }
       }

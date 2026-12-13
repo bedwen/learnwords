@@ -49,6 +49,7 @@ export function initializeSchema(db: Database.Database): void {
       sync_id               TEXT,
       word_id               TEXT NOT NULL,
       rating                TEXT NOT NULL CHECK (rating IN ('again', 'hard', 'good', 'easy')),
+      mode                  TEXT NOT NULL DEFAULT 'words' CHECK (mode IN ('words', 'sentences')),
       mastery_before        INTEGER NOT NULL,
       mastery_after         INTEGER NOT NULL,
       interval_step_before  INTEGER NOT NULL,
@@ -139,7 +140,12 @@ function migrateColumns(db: Database.Database): void {
   if (!reviewCols.includes('sync_id')) {
     db.exec('ALTER TABLE review_history ADD COLUMN sync_id TEXT;');
   }
+  if (!reviewCols.includes('mode')) {
+    db.exec("ALTER TABLE review_history ADD COLUMN mode TEXT NOT NULL DEFAULT 'words' CHECK (mode IN ('words', 'sentences'));");
+  }
+  db.exec("UPDATE review_history SET mode = 'words' WHERE mode IS NULL OR mode NOT IN ('words', 'sentences');");
   db.exec('CREATE INDEX IF NOT EXISTS idx_review_history_sync_id ON review_history(sync_id);');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_review_history_word_id_mode ON review_history(word_id, mode);');
 
   const reviewsWithoutSync = db.prepare('SELECT id FROM review_history WHERE sync_id IS NULL').all() as { id: string }[];
   if (reviewsWithoutSync.length > 0) {

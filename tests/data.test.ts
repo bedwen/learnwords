@@ -449,4 +449,49 @@ describe('CSV Word Import Service', () => {
     expect(active?.word).toBe('Peach');
     expect(active?.meaning).toBe('fresh peach meaning');
   });
+
+  it('should round-trip review_history mode on export/import and default legacy rows to words', () => {
+    const now = '2026-01-10T00:00:00.000Z';
+    db.prepare(`
+      INSERT INTO words (id, sync_id, word, meaning, level, created_at, updated_at)
+      VALUES ('w-mode', 'sync-w-mode', 'lucid', 'clear', 'B2', ?, ?)
+    `).run(now, now);
+    db.prepare(`
+      INSERT INTO learning_states (id, word_id, mastery, interval_step, next_review, review_count, correct_count, wrong_count, consecutive_correct)
+      VALUES ('ls-mode', 'w-mode', 1, 1, ?, 2, 1, 1, 0)
+    `).run(now);
+    db.prepare(`
+      INSERT INTO review_history (id, sync_id, word_id, rating, mode, mastery_before, mastery_after, interval_step_before, interval_step_after, reviewed_at)
+      VALUES ('rh-w', 's-rh-w', 'w-mode', 'good', 'words', 0, 1, 0, 1, ?),
+             ('rh-s', 's-rh-s', 'w-mode', 'again', 'sentences', 0, 1, 0, 0, ?)
+    `).run(now, now);
+
+    const exported = exportAllData(db);
+    expect(exported.data.review_history.find((r: any) => r.id === 'rh-w')?.mode).toBe('words');
+    expect(exported.data.review_history.find((r: any) => r.id === 'rh-s')?.mode).toBe('sentences');
+
+    // Add a legacy mode-less row to the backup payload and re-import
+    exported.data.review_history.push({
+      id: 'rh-legacy',
+      sync_id: 's-rh-legacy',
+      word_id: 'w-mode',
+      rating: 'easy',
+      mastery_before: 1,
+      mastery_after: 2,
+      interval_step_before: 1,
+      interval_step_after: 3,
+      reviewed_at: '2026-01-12T00:00:00.000Z',
+    });
+
+    importAllData(db, exported);
+
+    const importedRows = db
+      .prepare('SELECT id, mode FROM review_history ORDER BY id ASC')
+      .all() as Array<{ id: string; mode: string }>;
+    expect(importedRows).toEqual([
+      { id: 'rh-legacy', mode: 'words' },
+      { id: 'rh-s', mode: 'sentences' },
+      { id: 'rh-w', mode: 'words' },
+    ]);
+  });
 });
