@@ -83,17 +83,18 @@ describe('Dual-Mode API Layer (Desktop HTTP vs Mobile localRepository)', () => {
       );
     });
 
-    it('fetches home summary via HTTP GET /api/home/summary', async () => {
+    it('fetches home summary via HTTP GET /api/home/summary with tz query parameter', async () => {
       const mockSummary = { totalWords: 10, dueCount: 2, todayReviewedCount: 5 };
       globalThis.fetch = vi.fn().mockResolvedValue({
         ok: true,
         json: async () => mockSummary,
       } as any);
 
-      const result = await homeApi.getHomeSummary();
+      const result = await homeApi.getHomeSummary(undefined, 'America/Los_Angeles');
       expect(result).toEqual(mockSummary);
-      const calledUrl = (globalThis.fetch as any).mock.calls[0][0];
-      expect(calledUrl).toContain('/api/home/summary');
+      const calledUrl = new URL((globalThis.fetch as any).mock.calls[0][0]);
+      expect(calledUrl.pathname).toBe('/api/home/summary');
+      expect(calledUrl.searchParams.get('tz')).toBe('America/Los_Angeles');
     });
 
     it('exports sync bundle via HTTP GET /api/sync/bundle', async () => {
@@ -175,12 +176,12 @@ describe('Dual-Mode API Layer (Desktop HTTP vs Mobile localRepository)', () => {
       expect(repoSpy).toHaveBeenCalledWith('w1', 'easy');
     });
 
-    it('delegates getHomeSummary to localRepository.getHomeSummary', async () => {
+    it('delegates getHomeSummary to localRepository.getHomeSummary with resolved timezone', async () => {
       const mockSummary = { totalWords: 5 } as any;
       const repoSpy = vi.spyOn(localRepository, 'getHomeSummary').mockResolvedValue(mockSummary);
-      const result = await homeApi.getHomeSummary();
+      const result = await homeApi.getHomeSummary(undefined, 'Asia/Tokyo');
       expect(result).toEqual(mockSummary);
-      expect(repoSpy).toHaveBeenCalled();
+      expect(repoSpy).toHaveBeenCalledWith(expect.any(Number), 'Asia/Tokyo');
     });
 
     it('delegates exportSyncBundle to localRepository.exportSyncBundle', async () => {

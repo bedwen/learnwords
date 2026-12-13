@@ -7,7 +7,6 @@ import {
   Folder,
   FolderListResponse,
   HomeSummary,
-  ActivityDay,
   CEFRLevel,
   ReviewRating,
   DetailedStats,
@@ -32,6 +31,7 @@ import {
   compareDifficultWords,
   isDifficultLearningState,
 } from '../learning/difficultWords';
+import { buildActivityCalendar } from '../learning/activityCalendar';
 import {
   IndexedDbAdapter,
   indexedDbAdapter,
@@ -1079,7 +1079,10 @@ export class LocalRepository {
   /**
    * Computes the Home / Dashboard summary locally from IndexedDB.
    */
-  async getHomeSummary(newLimit: number = DEFAULT_NEW_WORDS_PER_SESSION): Promise<HomeSummary> {
+  async getHomeSummary(
+    newLimit: number = DEFAULT_NEW_WORDS_PER_SESSION,
+    timeZone?: string
+  ): Promise<HomeSummary> {
     const [allWords, allStates, allHistory] = await Promise.all([
       this.adapter.getAll<Word>('words'),
       this.adapter.getAll<LearningState>('learning_states'),
@@ -1090,7 +1093,8 @@ export class LocalRepository {
       (w) => w.deleted_at === null || w.deleted_at === undefined
     );
 
-    const nowIso = new Date().toISOString();
+    const nowDate = new Date();
+    const nowIso = nowDate.toISOString();
     const effectiveNewLimit = normalizeNewWordLimit(newLimit);
     const totalWords = activeWords.length;
 
@@ -1152,63 +1156,18 @@ export class LocalRepository {
       };
     });
 
-    // 13 weeks (~90 days) activity calendar
-    const reviewsMap = new Map<string, number>();
-    for (const rev of allHistory) {
-      const dateStr = rev.reviewed_at.split('T')[0];
-      reviewsMap.set(dateStr, (reviewsMap.get(dateStr) || 0) + 1);
-    }
-
-    const wordsMap = new Map<string, number>();
-    for (const w of activeWords) {
-      const dateStr = w.created_at.split('T')[0];
-      wordsMap.set(dateStr, (wordsMap.get(dateStr) || 0) + 1);
-    }
-
-    const today = new Date();
-    const dayOfWeek = today.getUTCDay();
-    const totalDays = 13 * 7 + dayOfWeek + 1;
-
-    const activityDays: ActivityDay[] = [];
-    for (let i = totalDays - 1; i >= 0; i--) {
-      const d = new Date(today);
-      d.setUTCDate(d.getUTCDate() - i);
-      const dateStr = d.toISOString().split('T')[0];
-      const reviews = reviewsMap.get(dateStr) || 0;
-      const wordsAdded = wordsMap.get(dateStr) || 0;
-      const count = reviews + wordsAdded;
-      activityDays.push({
-        date: dateStr,
-        count,
-        reviews,
-        wordsAdded,
-      });
-    }
-
-    const last90Days = activityDays.slice(-90);
-    const activeDaysLast90 = last90Days.filter((d) => d.count > 0).length;
-    const totalContributionsLast90 = last90Days.reduce((acc, d) => acc + d.count, 0);
-
-    let currentStreak = 0;
-    const todayIndex = activityDays.length - 1;
-    if (todayIndex >= 0) {
-      let startIndex = -1;
-      if (activityDays[todayIndex].count > 0) {
-        startIndex = todayIndex;
-      } else if (todayIndex > 0 && activityDays[todayIndex - 1].count > 0) {
-        startIndex = todayIndex - 1;
-      }
-
-      if (startIndex >= 0) {
-        for (let i = startIndex; i >= 0; i--) {
-          if (activityDays[i].count > 0) {
-            currentStreak++;
-          } else {
-            break;
-          }
-        }
-      }
-    }
+    // 13 weeks (~90 days) activity calendar in the caller's IANA timezone
+    const {
+      activityDays,
+      activeDaysLast90,
+      totalContributionsLast90,
+      currentStreak,
+    } = buildActivityCalendar({
+      reviewTimestamps: allHistory.map((rev) => rev.reviewed_at),
+      wordCreatedTimestamps: activeWords.map((w) => w.created_at),
+      now: nowDate,
+      timeZone,
+    });
 
     return {
       totalWords,
@@ -1913,7 +1872,8 @@ export const batchUpdateLocalFolder = (
   folderId: string,
   action: 'add' | 'remove'
 ) => localRepository.batchUpdateFolder(wordIds, folderId, action);
-export const getLocalHomeSummary = () => localRepository.getHomeSummary();
+export const getLocalHomeSummary = (newLimit?: number, timeZone?: string) =>
+  localRepository.getHomeSummary(newLimit, timeZone);
 export const getLocalDetailedStats = () => localRepository.getDetailedStats();
 export const removeLocalWordFromFolder = (wordId: string, folderId: string) =>
   localRepository.removeWordFromFolder(wordId, folderId);

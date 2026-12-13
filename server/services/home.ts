@@ -1,5 +1,5 @@
 import { getDatabase } from '../db';
-import { ActivityDay, CEFRLevel, HomeSummary, DetailedStats, WordWithState } from '../../src/types';
+import { CEFRLevel, HomeSummary, DetailedStats, WordWithState } from '../../src/types';
 import { normalizeTimestamp } from '../../src/storage/smartMerge';
 import {
   computePacedQueueCount,
@@ -10,12 +10,23 @@ import {
   DIFFICULT_WORD_SQL_CONDITION,
   isDifficultLearningState,
 } from '../../src/learning/difficultWords';
+import {
+  buildActivityCalendar,
+  normalizeTimeZone,
+} from '../../src/learning/activityCalendar';
+
+const ACTIVITY_BUFFER_DAYS = 100;
 
 export class HomeService {
-  static getHomeSummary(newLimit: number = DEFAULT_NEW_WORDS_PER_SESSION): HomeSummary {
+  static getHomeSummary(
+    newLimit: number = DEFAULT_NEW_WORDS_PER_SESSION,
+    timeZone?: string
+  ): HomeSummary {
     const db = getDatabase();
-    const now = new Date().toISOString();
+    const nowDate = new Date();
+    const now = nowDate.toISOString();
     const effectiveNewLimit = normalizeNewWordLimit(newLimit);
+    const effectiveTimeZone = normalizeTimeZone(timeZone);
 
     // 1. Total Words (excluding soft-deleted)
     const totalWordsRow = db.prepare('SELECT COUNT(*) as count FROM words WHERE deleted_at IS NULL').get() as any;
@@ -70,78 +81,37 @@ export class HomeService {
       };
     });
 
-    // 4. Activity calendar for the last 13 weeks (~90-98 days)
+    // 4. Activity calendar for the last 13 weeks (~90-98 days) with a 100-day raw timestamp buffer
+    // to safely cover UTC+14 and UTC-12 boundary offsets before local bucketing.
+    const bufferCutoffDate = new Date(
+      nowDate.getTime() - ACTIVITY_BUFFER_DAYS * 24 * 60 * 60 * 1000
+    )
+      .toISOString()
+      .slice(0, 10);
+
     const reviewHistoryRows = db.prepare(`
-      SELECT date(reviewed_at) as date, COUNT(*) as count
+      SELECT reviewed_at
       FROM review_history
-      WHERE reviewed_at >= date('now', '-98 days')
-      GROUP BY date(reviewed_at)
-      ORDER BY date ASC
-    `).all() as { date: string; count: number }[];
+      WHERE reviewed_at >= ?
+    `).all(bufferCutoffDate) as { reviewed_at: string }[];
 
     const wordRows = db.prepare(`
-      SELECT date(created_at) as date, COUNT(*) as count
+      SELECT created_at
       FROM words
-      WHERE created_at >= date('now', '-98 days') AND deleted_at IS NULL
-      GROUP BY date(created_at)
-      ORDER BY date ASC
-    `).all() as { date: string; count: number }[];
+      WHERE created_at >= ? AND deleted_at IS NULL
+    `).all(bufferCutoffDate) as { created_at: string }[];
 
-    const reviewsMap = new Map<string, number>();
-    for (const row of reviewHistoryRows) {
-      reviewsMap.set(row.date, row.count);
-    }
-
-    const wordsMap = new Map<string, number>();
-    for (const row of wordRows) {
-      wordsMap.set(row.date, row.count);
-    }
-
-    const today = new Date();
-    const dayOfWeek = today.getUTCDay(); // 0 is Sunday, 1 is Monday, ..., 6 is Saturday
-    // 13 full weeks (91 days) + current week through today
-    const totalDays = 13 * 7 + dayOfWeek + 1;
-
-    const activityDays: ActivityDay[] = [];
-    for (let i = totalDays - 1; i >= 0; i--) {
-      const d = new Date(today);
-      d.setUTCDate(d.getUTCDate() - i);
-      const dateStr = d.toISOString().split('T')[0];
-      const reviews = reviewsMap.get(dateStr) || 0;
-      const wordsAdded = wordsMap.get(dateStr) || 0;
-      const count = reviews + wordsAdded;
-      activityDays.push({
-        date: dateStr,
-        count,
-        reviews,
-        wordsAdded,
-      });
-    }
-
-    const last90Days = activityDays.slice(-90);
-    const activeDaysLast90 = last90Days.filter(d => d.count > 0).length;
-    const totalContributionsLast90 = last90Days.reduce((acc, d) => acc + d.count, 0);
-
-    let currentStreak = 0;
-    const todayIndex = activityDays.length - 1;
-    if (todayIndex >= 0) {
-      let startIndex = -1;
-      if (activityDays[todayIndex].count > 0) {
-        startIndex = todayIndex;
-      } else if (todayIndex > 0 && activityDays[todayIndex - 1].count > 0) {
-        startIndex = todayIndex - 1;
-      }
-
-      if (startIndex >= 0) {
-        for (let i = startIndex; i >= 0; i--) {
-          if (activityDays[i].count > 0) {
-            currentStreak++;
-          } else {
-            break;
-          }
-        }
-      }
-    }
+    const {
+      activityDays,
+      activeDaysLast90,
+      totalContributionsLast90,
+      currentStreak,
+    } = buildActivityCalendar({
+      reviewTimestamps: reviewHistoryRows.map((row) => row.reviewed_at),
+      wordCreatedTimestamps: wordRows.map((row) => row.created_at),
+      now: nowDate,
+      timeZone: effectiveTimeZone,
+    });
 
     return {
       totalWords,
@@ -164,8 +134,11 @@ export class HomeService {
   }
 
   // Backwards compatibility alias
-  static getDashboardSummary(newLimit: number = DEFAULT_NEW_WORDS_PER_SESSION): HomeSummary {
-    return this.getHomeSummary(newLimit);
+  static getDashboardSummary(
+    newLimit: number = DEFAULT_NEW_WORDS_PER_SESSION,
+    timeZone?: string
+  ): HomeSummary {
+    return this.getHomeSummary(newLimit, timeZone);
   }
 
   static getDetailedStats(): DetailedStats {
