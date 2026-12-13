@@ -297,4 +297,94 @@ describe('HomeService', () => {
       vi.useRealTimers();
     }
   });
+
+  it('should compute dueSentences matching StudyService sentence eligibility rules', () => {
+    const db = globalThis.__TEST_DB__;
+    const futureIso = new Date(Date.now() + 7 * 86400000).toISOString();
+    const pastIso = new Date(Date.now() - 3600000).toISOString();
+
+    // 1. Word with both sentence & translation, word not due, sentence due (new sentence_mastery=0)
+    const w1 = WordService.createWord({
+      word: 'lucid',
+      meaning: 'clear',
+      level: 'C1',
+      example_sentence: 'Her explanation was remarkably lucid.',
+      example_translation: '她的解释非常清晰。',
+    });
+    db.prepare('UPDATE learning_states SET mastery = 2, next_review = ? WHERE word_id = ?').run(futureIso, w1.id);
+
+    // 2. Word with sentence & translation, sentence scheduled in future (not due)
+    const w2 = WordService.createWord({
+      word: 'vivid',
+      meaning: 'bright and clear',
+      level: 'B2',
+      example_sentence: 'He gave a vivid description.',
+      example_translation: '他做了生动的描述。',
+    });
+    db.prepare(
+      'UPDATE learning_states SET mastery = 2, next_review = ?, sentence_mastery = 2, sentence_next_review = ? WHERE word_id = ?'
+    ).run(futureIso, futureIso, w2.id);
+
+    // 3. Word with sentence & translation, sentence_next_review in the past (due)
+    const w3 = WordService.createWord({
+      word: 'candid',
+      meaning: 'truthful and straightforward',
+      level: 'B2',
+      example_sentence: 'She offered a candid reply.',
+      example_translation: '她给出了坦率的回答。',
+    });
+    db.prepare(
+      'UPDATE learning_states SET mastery = 2, next_review = ?, sentence_mastery = 1, sentence_next_review = ? WHERE word_id = ?'
+    ).run(futureIso, pastIso, w3.id);
+
+    // 4. Word missing translation (not eligible for sentence practice)
+    const w4 = WordService.createWord({
+      word: 'terse',
+      meaning: 'brief',
+      level: 'C1',
+      example_sentence: 'A terse note arrived.',
+      example_translation: '   ',
+    });
+    db.prepare('UPDATE learning_states SET mastery = 2, next_review = ? WHERE word_id = ?').run(futureIso, w4.id);
+
+    // 5. Soft-deleted word with sentence & translation (excluded)
+    const w5 = WordService.createWord({
+      word: 'deleted-word',
+      meaning: 'removed',
+      level: 'A1',
+      example_sentence: 'Deleted sentence.',
+      example_translation: '已删除的句子。',
+    });
+    WordService.deleteWord(w5.id);
+
+    const summary = HomeService.getHomeSummary();
+    const sentenceQueue = StudyService.getStudyQueue(50, undefined, 'sentences');
+
+    expect(summary.dueForReview).toBe(0);
+    expect(summary.dueSentences).toBe(2);
+    expect(summary.dueSentences).toBe(sentenceQueue.length);
+  });
+
+  it('should slice activeDaysLast90 and totalContributionsLast90 strictly to the trailing 90 calendar days', () => {
+    const db = globalThis.__TEST_DB__;
+    const w1 = WordService.createWord({ word: 'steady', meaning: 'firm', level: 'B1' });
+
+    // Seed 1 review on every single day for the last 97 days
+    const now = new Date();
+    const insertRev = db.prepare(`
+      INSERT INTO review_history (id, word_id, rating, mastery_before, mastery_after, interval_step_before, interval_step_after, reviewed_at)
+      VALUES (?, ?, 'good', 1, 2, 1, 2, ?)
+    `);
+    for (let i = 0; i < 97; i++) {
+      const d = new Date(now);
+      d.setUTCDate(d.getUTCDate() - i);
+      insertRev.run(`rev-97-${i}`, w1.id, d.toISOString());
+    }
+
+    const summary = HomeService.getHomeSummary();
+    expect(summary.activityDays!.length).toBeGreaterThanOrEqual(92);
+    expect(summary.activeDaysLast90).toBe(90);
+    // 90 reviews in trailing 90 days + 1 word added today = 91
+    expect(summary.totalContributionsLast90).toBe(91);
+  });
 });

@@ -5,6 +5,7 @@ import {
   BookOpen,
   ArrowRight,
   CalendarDays,
+  PenLine,
 } from 'lucide-react';
 import { ActivityDay, HomeSummary } from '../types';
 import { getHomeSummary } from '../api/home';
@@ -18,6 +19,7 @@ export function Home() {
   const cachedSummary = getCached<HomeSummary>('home_summary') ?? getCached<HomeSummary>('dashboard_summary');
   const [summary, setSummary] = useState<HomeSummary | null>(cachedSummary);
   const [loading, setLoading] = useState(!cachedSummary);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
   const loadHomeData = useCallback(() => {
     getHomeSummary()
@@ -35,8 +37,8 @@ export function Home() {
     return () => window.removeEventListener('learnwords:synced', loadHomeData);
   }, [loadHomeData]);
 
-  const { weeks, monthLabels } = useMemo(() => {
-    if (!summary) return { weeks: [], monthLabels: [] };
+  const { allDays, weeks, monthLabels } = useMemo(() => {
+    if (!summary) return { allDays: [] as ActivityDay[], weeks: [], monthLabels: [] };
     const days: ActivityDay[] = summary.activityDays ?? summary.reviewActivity ?? [];
     const weekList: ActivityDay[][] = [];
     for (let i = 0; i < days.length; i += 7) {
@@ -65,8 +67,13 @@ export function Home() {
       }
     });
 
-    return { weeks: weekList, monthLabels: labels };
+    return { allDays: days, weeks: weekList, monthLabels: labels };
   }, [summary]);
+
+  const selectedDay = useMemo(
+    () => (selectedDate ? allDays.find((d) => d.date === selectedDate) ?? null : null),
+    [allDays, selectedDate]
+  );
 
   if (loading && !summary) {
     return (
@@ -95,6 +102,8 @@ export function Home() {
   const masteryRate = summary.totalWords > 0 ? Math.round((totalMastered / summary.totalWords) * 100) : 0;
   const activeDaysCount = summary.activeDaysLast90 ?? summary.activeDaysLastYear ?? summary.activeDaysLast60 ?? 0;
   const totalActivitiesCount = summary.totalContributionsLast90 ?? summary.totalContributionsLastYear ?? summary.totalReviewsLast60 ?? 0;
+  const dueWords = summary.dueForReview;
+  const dueSentences = summary.dueSentences ?? 0;
 
   const getHeatmapColor = (count: number) => {
     if (count === 0) {
@@ -132,6 +141,14 @@ export function Home() {
     return `${day.count} ${activityWord} on ${formatted} (${day.reviews} ${reviewWord}, ${day.wordsAdded} ${wordWord} added)`;
   };
 
+  const formatSelectedDayBreakdown = (day: ActivityDay) => {
+    const formatted = formatDate(day.date);
+    const activityWord = day.count === 1 ? 'activity' : 'activities';
+    const reviewWord = day.reviews === 1 ? 'review' : 'reviews';
+    const wordWord = day.wordsAdded === 1 ? 'word' : 'words';
+    return `${formatted} · ${day.count} ${activityWord} (${day.reviews} ${reviewWord}, ${day.wordsAdded} ${wordWord} added)`;
+  };
+
   return (
     <div className="max-w-5xl mx-auto space-y-6 sm:space-y-8">
       {/* Primary Study Readiness Desk */}
@@ -150,44 +167,104 @@ export function Home() {
           </div>
 
           {/* Editorial Headline & Primary Action */}
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6">
             <div className="space-y-2.5 max-w-xl">
               <h1 className="font-serif text-3xl sm:text-4xl font-medium tracking-tight text-foreground leading-[1.15] tabular-nums">
-                {summary.dueForReview > 0 ? (
+                {dueWords > 0 ? (
                   <>
-                    {summary.dueForReview.toLocaleString()}{' '}
-                    {summary.dueForReview === 1 ? 'word' : 'words'} ready for review
+                    {dueWords.toLocaleString()}{' '}
+                    {dueWords === 1 ? 'word' : 'words'} ready for review
+                  </>
+                ) : dueSentences > 0 ? (
+                  <>
+                    {dueSentences.toLocaleString()}{' '}
+                    {dueSentences === 1 ? 'sentence' : 'sentences'} ready for practice
                   </>
                 ) : (
                   'Your review queue is clear'
                 )}
               </h1>
               <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
-                {summary.dueForReview > 0
-                  ? 'Spaced retrieval strengthens memory most right before a word fades.'
-                  : 'All scheduled words are up to date. Revisit any collection or add new vocabulary when ready.'}
+                {dueWords > 0 && dueSentences > 0
+                  ? `${dueSentences.toLocaleString()} ${dueSentences === 1 ? 'sentence' : 'sentences'} also ready for practice · Spaced retrieval strengthens memory most right before a word fades.`
+                  : dueWords > 0
+                    ? 'Spaced retrieval strengthens memory most right before a word fades.'
+                    : dueSentences > 0
+                      ? 'Word reviews are caught up. Practice vocabulary in context with scheduled sentences.'
+                      : 'All scheduled words are up to date. Revisit any collection or add new vocabulary when ready.'}
               </p>
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-3 shrink-0">
-              <Button
-                size="lg"
-                className="w-full sm:w-auto min-h-[48px] sm:min-w-[180px] gap-2"
-                onClick={() => navigate('/study')}
-              >
-                <GraduationCap className="h-4 w-4" />
-                <span>{summary.dueForReview > 0 ? 'Start Review' : 'Practice Vocabulary'}</span>
-              </Button>
-              <Button
-                variant="outline"
-                size="lg"
-                className="w-full sm:w-auto min-h-[48px] gap-2"
-                onClick={() => navigate('/words')}
-              >
-                <BookOpen className="h-4 w-4" />
-                <span>Manage Words</span>
-              </Button>
-            </div>
+            {dueWords > 0 && dueSentences > 0 ? (
+              <div className="flex flex-col lg:items-end gap-2 shrink-0">
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <Button
+                    size="lg"
+                    className="w-full sm:w-auto min-h-[48px] sm:min-w-[160px] gap-2"
+                    onClick={() => navigate('/study')}
+                  >
+                    <GraduationCap className="h-4 w-4" />
+                    <span>Start Review</span>
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    className="w-full sm:w-auto min-h-[48px] gap-2"
+                    onClick={() => navigate('/study?mode=sentences')}
+                  >
+                    <PenLine className="h-4 w-4" />
+                    <span>Sentence Practice</span>
+                  </Button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('/words')}
+                  className="inline-flex items-center justify-center lg:justify-end min-h-[44px] md:min-h-0 px-1 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer touch-manipulation"
+                >
+                  Manage Words
+                </button>
+              </div>
+            ) : dueWords === 0 && dueSentences > 0 ? (
+              <div className="flex flex-col sm:flex-row gap-3 shrink-0">
+                <Button
+                  size="lg"
+                  className="w-full sm:w-auto min-h-[48px] sm:min-w-[180px] gap-2"
+                  onClick={() => navigate('/study?mode=sentences')}
+                >
+                  <PenLine className="h-4 w-4" />
+                  <span>Sentence Practice</span>
+                </Button>
+                <Button
+                  variant="outline"
+                  size="lg"
+                  className="w-full sm:w-auto min-h-[48px] gap-2"
+                  onClick={() => navigate('/words')}
+                >
+                  <BookOpen className="h-4 w-4" />
+                  <span>Manage Words</span>
+                </Button>
+              </div>
+            ) : (
+              <div className="flex flex-col sm:flex-row gap-3 shrink-0">
+                <Button
+                  size="lg"
+                  className="w-full sm:w-auto min-h-[48px] sm:min-w-[180px] gap-2"
+                  onClick={() => navigate('/study')}
+                >
+                  <GraduationCap className="h-4 w-4" />
+                  <span>{dueWords > 0 ? 'Start Review' : 'Practice Vocabulary'}</span>
+                </Button>
+                <Button
+                  variant="outline"
+                  size="lg"
+                  className="w-full sm:w-auto min-h-[48px] gap-2"
+                  onClick={() => navigate('/words')}
+                >
+                  <BookOpen className="h-4 w-4" />
+                  <span>Manage Words</span>
+                </Button>
+              </div>
+            )}
           </div>
 
           {/* Inline Editorial Ledger (Replaces 4-Card SaaS KPI Ribbon) */}
@@ -289,16 +366,27 @@ export function Home() {
                   })}
                 </div>
 
-                <div className="flex gap-[3px]">
+                <div className="flex gap-[3px] p-1 -m-1">
                   {weeks.map((week, colIdx) => (
                     <div key={colIdx} className="flex flex-col gap-[3px] shrink-0">
-                      {week.map((day, rowIdx) => (
-                        <div
-                          key={day.date || `${colIdx}-${rowIdx}`}
-                          title={getTooltipText(day)}
-                          className={`w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-[3px] transition-colors ${getHeatmapColor(day.count)}`}
-                        />
-                      ))}
+                      {week.map((day, rowIdx) => {
+                        const isSelected = Boolean(day.date && selectedDate === day.date);
+                        const label = getTooltipText(day);
+                        return (
+                          <button
+                            key={day.date || `${colIdx}-${rowIdx}`}
+                            type="button"
+                            title={label}
+                            aria-label={label}
+                            aria-pressed={isSelected}
+                            onClick={() => day.date && setSelectedDate(day.date)}
+                            onFocus={() => day.date && setSelectedDate(day.date)}
+                            className={`w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-[3px] transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-card ${getHeatmapColor(day.count)} ${
+                              isSelected ? 'ring-2 ring-primary ring-offset-1 ring-offset-card' : ''
+                            }`}
+                          />
+                        );
+                      })}
                     </div>
                   ))}
                 </div>
@@ -306,12 +394,29 @@ export function Home() {
             </div>
           </div>
 
-          {/* Quiet Legend */}
-          <div className="flex items-center justify-between pt-3 border-t border-border text-[11px] text-muted-foreground">
-            <span className="tabular-nums">
-              {activeDaysCount} active {activeDaysCount === 1 ? 'day' : 'days'}
-            </span>
-            <div className="flex items-center gap-1.5">
+          {/* Quiet Legend & Selected-Day Readout */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-border text-[11px] sm:text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              {selectedDay ? (
+                <>
+                  <span className="tabular-nums text-foreground">
+                    {formatSelectedDayBreakdown(selectedDay)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDate(null)}
+                    className="text-muted-foreground hover:text-foreground underline underline-offset-2 transition-colors cursor-pointer touch-manipulation"
+                  >
+                    Clear
+                  </button>
+                </>
+              ) : (
+                <span className="tabular-nums">
+                  {activeDaysCount} active {activeDaysCount === 1 ? 'day' : 'days'}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0 text-[11px]">
               <span>Less</span>
               <div className="w-2.5 h-2.5 rounded-[2px] bg-secondary/75 border border-border/60" />
               <div className="w-2.5 h-2.5 rounded-[2px] bg-primary/20" />

@@ -990,7 +990,9 @@ export class LocalRepository {
     const totalWords = activeWords.length;
 
     // Due for review: next_review <= now OR mastery = 0
+    // Due sentences: matching getStudyQueue sentence eligibility rules
     let dueForReview = 0;
+    let dueSentences = 0;
     const stateMap = new Map<string, LearningState>();
     for (const state of allStates) {
       stateMap.set(state.word_id, state);
@@ -1000,6 +1002,21 @@ export class LocalRepository {
       const state = stateMap.get(word.id);
       if (!state || state.next_review <= nowIso || state.mastery === 0) {
         dueForReview++;
+      }
+
+      const hasSentencePair =
+        (word.example_sentence?.trim() || '').length > 0 &&
+        (word.example_translation?.trim() || '').length > 0;
+      if (hasSentencePair) {
+        if (!state) {
+          dueSentences++;
+        } else {
+          const sNext = state.sentence_next_review || nowIso;
+          const sMastery = state.sentence_mastery ?? 0;
+          if (sNext <= nowIso || sMastery === 0) {
+            dueSentences++;
+          }
+        }
       }
     }
 
@@ -1058,8 +1075,9 @@ export class LocalRepository {
       });
     }
 
-    const activeDaysLast90 = activityDays.filter((d) => d.count > 0).length;
-    const totalContributionsLast90 = activityDays.reduce((acc, d) => acc + d.count, 0);
+    const last90Days = activityDays.slice(-90);
+    const activeDaysLast90 = last90Days.filter((d) => d.count > 0).length;
+    const totalContributionsLast90 = last90Days.reduce((acc, d) => acc + d.count, 0);
 
     let currentStreak = 0;
     const todayIndex = activityDays.length - 1;
@@ -1085,6 +1103,7 @@ export class LocalRepository {
     return {
       totalWords,
       dueForReview,
+      dueSentences,
       cefrDistribution,
       activityDays,
       activeDaysLast90,

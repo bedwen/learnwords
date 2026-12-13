@@ -20,6 +20,18 @@ export class HomeService {
     `).get(now) as any;
     const dueForReview = dueRow.count;
 
+    // 2b. Due sentences (matching StudyService.getStudyQueue sentence eligibility rules)
+    const dueSentencesRow = db.prepare(`
+      SELECT COUNT(*) as count
+      FROM learning_states ls
+      JOIN words w ON w.id = ls.word_id
+      WHERE w.deleted_at IS NULL
+        AND (ls.sentence_next_review IS NULL OR ls.sentence_next_review <= ? OR COALESCE(ls.sentence_mastery, 0) = 0)
+        AND w.example_sentence IS NOT NULL AND length(trim(w.example_sentence)) > 0
+        AND w.example_translation IS NOT NULL AND length(trim(w.example_translation)) > 0
+    `).get(now) as any;
+    const dueSentences = dueSentencesRow.count;
+
     // 3. CEFR Distribution (Total & Mastered, excluding soft-deleted)
     const levels: CEFRLevel[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
     const cefrDistribution = levels.map(level => {
@@ -87,8 +99,9 @@ export class HomeService {
       });
     }
 
-    const activeDaysLast90 = activityDays.filter(d => d.count > 0).length;
-    const totalContributionsLast90 = activityDays.reduce((acc, d) => acc + d.count, 0);
+    const last90Days = activityDays.slice(-90);
+    const activeDaysLast90 = last90Days.filter(d => d.count > 0).length;
+    const totalContributionsLast90 = last90Days.reduce((acc, d) => acc + d.count, 0);
 
     let currentStreak = 0;
     const todayIndex = activityDays.length - 1;
@@ -114,6 +127,7 @@ export class HomeService {
     return {
       totalWords,
       dueForReview,
+      dueSentences,
       cefrDistribution,
       activityDays,
       activeDaysLast90,
