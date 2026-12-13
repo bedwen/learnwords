@@ -2,9 +2,13 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   autoSync,
   checkPeerHealth,
+  verifyPeerConnection,
   normalizePeerUrl,
   resetSyncState,
+  getStoredPeerToken,
+  setStoredPeerToken,
   PEER_URL_KEY,
+  PEER_TOKEN_KEY,
   LAST_SYNC_ATTEMPT_KEY,
   LAST_SUCCESSFUL_SYNC_KEY,
 } from '../src/sync/autoSync';
@@ -250,6 +254,142 @@ describe('Automatic LAN Sync (autoSync)', () => {
       expect(outcome.ran).toBe(false);
       expect(outcome.error).toBe('Network disconnected mid-transfer');
       expect(localStorage.getItem(LAST_SUCCESSFUL_SYNC_KEY)).toBeNull();
+    });
+
+    it('stores and forwards the LAN pairing token as a Bearer header in autoSync and verifyPeerConnection', async () => {
+      localStorage.setItem(PEER_URL_KEY, 'http://192.168.1.100:3001');
+      setStoredPeerToken('  my-pairing-token-123  ');
+      expect(getStoredPeerToken()).toBe('my-pairing-token-123');
+      expect(localStorage.getItem(PEER_TOKEN_KEY)).toBe('my-pairing-token-123');
+
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce({ ok: true, status: 200 } as Response)
+        .mockResolvedValueOnce({ ok: true, status: 200 } as Response);
+
+      const check = await verifyPeerConnection('http://192.168.1.100:3001');
+      expect(check).toEqual({ reachable: true, authenticated: true });
+      expect(fetchSpy).toHaveBeenNthCalledWith(
+        1,
+        'http://192.168.1.100:3001/api/health',
+        expect.objectContaining({
+          headers: { Authorization: 'Bearer my-pairing-token-123' },
+        })
+      );
+      expect(fetchSpy).toHaveBeenNthCalledWith(
+        2,
+        'http://192.168.1.100:3001/api/sync/info',
+        expect.objectContaining({
+          headers: { Authorization: 'Bearer my-pairing-token-123' },
+        })
+      );
+
+      fetchSpy.mockResolvedValueOnce({ ok: true, status: 200 } as Response);
+      const syncSpy = vi.spyOn(dataApi, 'syncWithLanPeer').mockResolvedValueOnce({
+        success: true,
+        summary: 'All data up to date',
+        result: {
+          success: true,
+          wordsAdded: 0,
+          wordsUpdated: 0,
+          wordsDeleted: 0,
+          foldersAdded: 0,
+          foldersUpdated: 0,
+          foldersDeleted: 0,
+          reviewsMerged: 0,
+        },
+      });
+
+      const outcome = await autoSync({ force: true });
+      expect(outcome.ran).toBe(true);
+      expect(syncSpy).toHaveBeenCalledWith('http://192.168.1.100:3001', 'my-pairing-token-123');
+    });
+
+    it('verifyPeerConnection reports reachable: true, authenticated: false on 401', async () => {
+      vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce({ ok: true, status: 200 } as Response)
+        .mockResolvedValueOnce({ ok: false, status: 401 } as Response);
+
+      const check = await verifyPeerConnection('http://192.168.1.100:3001', 'wrong-token');
+      expect(check).toEqual({ reachable: true, authenticated: false });
+    });
+
+    it('syncWithLanPeer sends Authorization Bearer header on peer sync requests', async () => {
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        // 1. local /api/sync/bundle
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            version: 1,
+            deviceId: 'desktop',
+            exportedAt: new Date().toISOString(),
+            words: [],
+            folders: [],
+            word_folders: [],
+            review_history: [],
+          }),
+        } as Response)
+        // 2. remote peer POST /api/sync
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: true,
+            result: {
+              success: true,
+              wordsAdded: 0,
+              wordsUpdated: 0,
+              wordsDeleted: 0,
+              foldersAdded: 0,
+              foldersUpdated: 0,
+              foldersDeleted: 0,
+              reviewsMerged: 0,
+            },
+            serverBundle: {
+              version: 1,
+              deviceId: 'peer',
+              exportedAt: new Date().toISOString(),
+              words: [],
+              folders: [],
+              word_folders: [],
+              review_history: [],
+            },
+          }),
+        } as Response)
+        // 3. local merge POST /api/sync
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: true,
+            result: {
+              success: true,
+              wordsAdded: 0,
+              wordsUpdated: 0,
+              wordsDeleted: 0,
+              foldersAdded: 0,
+              foldersUpdated: 0,
+              foldersDeleted: 0,
+              reviewsMerged: 0,
+            },
+          }),
+        } as Response);
+
+      const res = await dataApi.syncWithLanPeer('http://192.168.1.100:3001', 'peer-secret-token');
+      expect(res.success).toBe(true);
+      expect(fetchSpy).toHaveBeenNthCalledWith(
+        2,
+        'http://192.168.1.100:3001/api/sync',
+        expect.objectContaining({
+          method: 'POST',
+          headers: expect.objectContaining({
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer peer-secret-token',
+          }),
+        })
+      );
     });
   });
 });

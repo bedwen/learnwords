@@ -9,6 +9,7 @@ export interface AutoSyncOutcome {
 }
 
 export const PEER_URL_KEY = 'learnwords-peer-url';
+export const PEER_TOKEN_KEY = 'learnwords-peer-token';
 export const LAST_SYNC_ATTEMPT_KEY = 'learnwords-last-sync-timestamp';
 export const LAST_SUCCESSFUL_SYNC_KEY = 'learnwords-last-successful-sync';
 
@@ -66,6 +67,22 @@ export function getStoredPeerUrl(): string | null {
   return normalized || null;
 }
 
+export function getStoredPeerToken(): string | null {
+  if (typeof localStorage === 'undefined') return null;
+  const saved = localStorage.getItem(PEER_TOKEN_KEY)?.trim();
+  return saved || null;
+}
+
+export function setStoredPeerToken(token: string): void {
+  if (typeof localStorage === 'undefined') return;
+  const trimmed = token.trim();
+  if (trimmed) {
+    localStorage.setItem(PEER_TOKEN_KEY, trimmed);
+  } else {
+    localStorage.removeItem(PEER_TOKEN_KEY);
+  }
+}
+
 export function getLastSuccessfulSyncTime(): string | null {
   if (typeof localStorage === 'undefined') return null;
   return localStorage.getItem(LAST_SUCCESSFUL_SYNC_KEY);
@@ -73,21 +90,78 @@ export function getLastSuccessfulSyncTime(): string | null {
 
 export async function checkPeerHealth(
   peerUrl: string,
-  timeoutMs: number = HEALTH_CHECK_TIMEOUT_MS
+  timeoutMs: number = HEALTH_CHECK_TIMEOUT_MS,
+  peerToken?: string | null
 ): Promise<boolean> {
   const normalized = normalizePeerUrl(peerUrl);
   if (!normalized) return false;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const token = (peerToken !== undefined ? peerToken : getStoredPeerToken())?.trim() || '';
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
 
   try {
     const res = await fetch(`${normalized}/api/health`, {
       method: 'GET',
+      ...(Object.keys(headers).length > 0 ? { headers } : {}),
       signal: controller.signal,
     });
     return res.ok;
   } catch {
     return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export interface PeerConnectionCheckResult {
+  reachable: boolean;
+  authenticated: boolean;
+}
+
+/**
+ * Verifies both network reachability (/api/health) and bearer token
+ * authentication (/api/sync/info) against a LAN peer.
+ */
+export async function verifyPeerConnection(
+  peerUrl: string,
+  peerToken?: string | null,
+  timeoutMs: number = HEALTH_CHECK_TIMEOUT_MS
+): Promise<PeerConnectionCheckResult> {
+  const normalized = normalizePeerUrl(peerUrl);
+  if (!normalized) return { reachable: false, authenticated: false };
+
+  const reachable = await checkPeerHealth(normalized, timeoutMs, peerToken);
+  if (!reachable) {
+    return { reachable: false, authenticated: false };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const token = (peerToken !== undefined ? peerToken : getStoredPeerToken())?.trim() || '';
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  try {
+    const res = await fetch(`${normalized}/api/sync/info`, {
+      method: 'GET',
+      ...(Object.keys(headers).length > 0 ? { headers } : {}),
+      signal: controller.signal,
+    });
+    if (res.ok) {
+      return { reachable: true, authenticated: true };
+    }
+    if (res.status === 401 || res.status === 403) {
+      return { reachable: true, authenticated: false };
+    }
+    return { reachable: false, authenticated: false };
+  } catch {
+    return { reachable: false, authenticated: false };
   } finally {
     clearTimeout(timer);
   }
@@ -104,6 +178,7 @@ export async function autoSync(options?: { force?: boolean }): Promise<AutoSyncO
     return { ran: false, error: 'No peer URL configured' };
   }
 
+  const peerToken = getStoredPeerToken();
   const now = Date.now();
 
   // Throttling: ignore calls within 30 seconds unless force is true
@@ -124,13 +199,13 @@ export async function autoSync(options?: { force?: boolean }): Promise<AutoSyncO
 
   try {
     // Health check with 2-second timeout
-    const isHealthy = await checkPeerHealth(peerUrl, HEALTH_CHECK_TIMEOUT_MS);
+    const isHealthy = await checkPeerHealth(peerUrl, HEALTH_CHECK_TIMEOUT_MS, peerToken);
     if (!isHealthy) {
       // Fails silently when PC is offline/unreachable
       return { ran: false, error: 'Peer is offline or unreachable' };
     }
 
-    const response = await syncWithLanPeer(peerUrl);
+    const response = await syncWithLanPeer(peerUrl, peerToken || undefined);
     if (response.success) {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(LAST_SUCCESSFUL_SYNC_KEY, new Date().toISOString());
