@@ -1,11 +1,64 @@
+import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   SessionSummary,
   calculateSessionMetrics,
   SessionSummaryProps,
+  VISIBLE_MISSED_WORDS_LIMIT,
 } from '../src/components/study/SessionSummary';
-import { SessionReviewItem } from '../src/types';
+import { StudyEmptyState } from '../src/components/study/StudyEmptyState';
+import { SessionReviewItem, WordWithState } from '../src/types';
+
+function makeWord(
+  id: string,
+  word: string,
+  meaning: string,
+  overrides: Partial<WordWithState> = {}
+): WordWithState {
+  return {
+    id,
+    word,
+    meaning,
+    level: 'C1',
+    part_of_speech: 'adjective',
+    created_at: '2025-01-01T00:00:00.000Z',
+    updated_at: 1,
+    sync_id: `s-${id}`,
+    deleted_at: null,
+    learning_state: {
+      id: `ls-${id}`,
+      word_id: id,
+      mastery: 1,
+      interval_step: 0,
+      next_review: '2025-01-02T00:00:00.000Z',
+      review_count: 1,
+      correct_count: 0,
+      wrong_count: 1,
+      consecutive_correct: 0,
+    },
+    ...overrides,
+  };
+}
+
+function findElementByTestId(node: React.ReactNode, testId: string): React.ReactElement | null {
+  if (!node || typeof node !== 'object') return null;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findElementByTestId(child, testId);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (React.isValidElement(node)) {
+    const props = node.props as Record<string, unknown>;
+    if (props['data-testid'] === testId) {
+      return node;
+    }
+    return findElementByTestId(props.children as React.ReactNode, testId);
+  }
+  return null;
+}
 
 describe('calculateSessionMetrics', () => {
   it('returns zeros and 0% accuracy when reviews array is empty', () => {
@@ -69,7 +122,7 @@ describe('calculateSessionMetrics', () => {
 });
 
 describe('SessionSummary Component Markup', () => {
-  it('renders session complete header with folder and word mode', () => {
+  it('renders calm session complete header with folder and word mode', () => {
     const reviews: SessionReviewItem[] = [
       { wordId: 'w1', rating: 'good', mode: 'words' },
       { wordId: 'w2', rating: 'hard', mode: 'words' },
@@ -86,13 +139,14 @@ describe('SessionSummary Component Markup', () => {
       />
     );
 
-    expect(html).toContain('Session Complete!');
+    expect(html).toContain('Session Complete');
+    expect(html).not.toContain('Session Complete!');
     expect(html).toContain('Word Flashcards');
     expect(html).toContain('Academic Vocabulary');
     expect(html).toContain('Practice All Words');
-    expect(html).toContain('Switch to Sentence Practice');
-    expect(html).toContain('Home');
+    expect(html).toContain('Sentence Practice');
     expect(html).toContain('Browse Words');
+    expect(html).toContain('Home');
   });
 
   it('renders sentence practice mode title and switch button in sentences mode', () => {
@@ -114,10 +168,10 @@ describe('SessionSummary Component Markup', () => {
     expect(html).toContain('Sentence Practice');
     expect(html).toContain('Technology');
     expect(html).toContain('Practice All Sentences');
-    expect(html).toContain('Switch to Word Flashcards');
+    expect(html).toContain('Word Flashcards');
   });
 
-  it('renders metric cards with correct values and recall token styling', () => {
+  it('renders 3 top metrics, segmented rating bar, and inline count legend with recall tokens', () => {
     const reviews: SessionReviewItem[] = [
       { wordId: 'w1', rating: 'again', mode: 'words' },
       { wordId: 'w2', rating: 'hard', mode: 'words' },
@@ -136,129 +190,188 @@ describe('SessionSummary Component Markup', () => {
       />
     );
 
-    // Accuracy is 2/4 = 50%
+    // 3 top metrics (no redundant Retained tile or Rating Distribution heading)
+    expect(html).toContain('data-testid="metric-total"');
+    expect(html).toContain('data-testid="metric-accuracy"');
+    expect(html).toContain('data-testid="metric-needs-review"');
     expect(html).toContain('50%');
     expect(html).toContain('Reviewed');
     expect(html).toContain('Accuracy');
-    expect(html).toContain('Retained');
     expect(html).toContain('Needs Review');
+    expect(html).not.toContain('Retained');
+    expect(html).not.toContain('Rating Distribution');
 
-    // Recall tokens
-    expect(html).toContain('bg-recall-again/10 text-recall-again border border-recall-again/20');
-    expect(html).toContain('bg-recall-hard/10 text-recall-hard border border-recall-hard/20');
-    expect(html).toContain('bg-recall-good/10 text-recall-good border border-recall-good/20');
-    expect(html).toContain('bg-recall-easy/10 text-recall-easy border border-recall-easy/20');
+    // Segmented rating bar & inline count legend with existing testids
+    expect(html).toContain('data-testid="rating-distribution-bar"');
+    expect(html).toContain('bg-recall-again');
+    expect(html).toContain('bg-recall-hard');
+    expect(html).toContain('bg-recall-good');
+    expect(html).toContain('bg-recall-easy');
+    expect(html).toContain('data-testid="count-again"');
+    expect(html).toContain('data-testid="count-hard"');
+    expect(html).toContain('data-testid="count-good"');
+    expect(html).toContain('data-testid="count-easy"');
+  });
+
+  it('hides Words to review section when missedWords is empty or omitted', () => {
+    const htmlOmitted = renderToStaticMarkup(
+      <SessionSummary
+        reviews={[{ wordId: 'w1', rating: 'good', mode: 'words' }]}
+        mode="words"
+        folderName="All Words"
+        onPracticeAll={() => {}}
+        onToggleMode={() => {}}
+        onNavigateHome={() => {}}
+        onNavigateWords={() => {}}
+      />
+    );
+    expect(htmlOmitted).not.toContain('Words to review');
+    expect(htmlOmitted).not.toContain('words-to-review-section');
+
+    const htmlEmpty = renderToStaticMarkup(
+      <SessionSummary
+        reviews={[{ wordId: 'w1', rating: 'good', mode: 'words' }]}
+        mode="words"
+        folderName="All Words"
+        missedWords={[]}
+        onPracticeAll={() => {}}
+        onToggleMode={() => {}}
+        onNavigateHome={() => {}}
+        onNavigateWords={() => {}}
+      />
+    );
+    expect(htmlEmpty).not.toContain('Words to review');
+  });
+
+  it('renders Words to review with serif word, meaning, and Again/Hard rating', () => {
+    const w1 = makeWord('w1', 'ephemeral', 'Lasting for a very short time.');
+    const w2 = makeWord('w2', 'lucid', 'Clear and easy to understand.', {
+      level: 'B2',
+      part_of_speech: 'adjective',
+    });
+
+    const html = renderToStaticMarkup(
+      <SessionSummary
+        reviews={[
+          { wordId: 'w1', rating: 'hard', mode: 'words' },
+          { wordId: 'w2', rating: 'again', mode: 'words' },
+          { wordId: 'w3', rating: 'good', mode: 'words' },
+        ]}
+        mode="words"
+        folderName="Literary & Editorial"
+        missedWords={[w1, w2]}
+        onDrillMissed={vi.fn()}
+        onPracticeAll={vi.fn()}
+        onToggleMode={vi.fn()}
+        onNavigateHome={vi.fn()}
+        onNavigateWords={vi.fn()}
+      />
+    );
+
+    expect(html).toContain('Words to review');
+    expect(html).toContain('ephemeral');
+    expect(html).toContain('Lasting for a very short time.');
+    expect(html).toContain('data-testid="missed-word-rating-w1"');
+    expect(html).toContain('Hard');
+    expect(html).toContain('lucid');
+    expect(html).toContain('Clear and easy to understand.');
+    expect(html).toContain('data-testid="missed-word-rating-w2"');
+    expect(html).toContain('Again');
+    expect(html).not.toContain('btn-toggle-missed-words');
+  });
+
+  it('caps missed words to 5 items initially and reveals remaining items when expanded', () => {
+    const words = Array.from({ length: 7 }, (_, idx) =>
+      makeWord(`w${idx + 1}`, `word-${idx + 1}`, `meaning-${idx + 1}`)
+    );
+    const reviews: SessionReviewItem[] = words.map((w, idx) => ({
+      wordId: w.id,
+      rating: idx % 2 === 0 ? 'again' : 'hard',
+      mode: 'words',
+    }));
+
+    expect(VISIBLE_MISSED_WORDS_LIMIT).toBe(5);
+
+    const collapsedHtml = renderToStaticMarkup(
+      <SessionSummary
+        reviews={reviews}
+        mode="words"
+        folderName="All Words"
+        missedWords={words}
+        onDrillMissed={vi.fn()}
+        onPracticeAll={vi.fn()}
+        onToggleMode={vi.fn()}
+        onNavigateHome={vi.fn()}
+        onNavigateWords={vi.fn()}
+      />
+    );
+
+    expect(collapsedHtml).toContain('word-1');
+    expect(collapsedHtml).toContain('word-5');
+    expect(collapsedHtml).not.toContain('word-6');
+    expect(collapsedHtml).not.toContain('word-7');
+    expect(collapsedHtml).toContain('data-testid="btn-toggle-missed-words"');
+    expect(collapsedHtml).toContain('Show 2 more');
+    expect(collapsedHtml).toContain('aria-expanded="false"');
+
+    const expandedHtml = renderToStaticMarkup(
+      <SessionSummary
+        reviews={reviews}
+        mode="words"
+        folderName="All Words"
+        missedWords={words}
+        defaultExpandMissed={true}
+        onDrillMissed={vi.fn()}
+        onPracticeAll={vi.fn()}
+        onToggleMode={vi.fn()}
+        onNavigateHome={vi.fn()}
+        onNavigateWords={vi.fn()}
+      />
+    );
+
+    expect(expandedHtml).toContain('word-6');
+    expect(expandedHtml).toContain('word-7');
+    expect(expandedHtml).toContain('Show fewer');
+    expect(expandedHtml).toContain('aria-expanded="true"');
   });
 });
 
 describe('SessionSummary Action Callbacks', () => {
-  it('triggers onPracticeAll callback when Practice All button is clicked', () => {
+  it('triggers primary and utility action callbacks when no missed words exist', () => {
     const onPracticeAll = vi.fn();
-    const props: SessionSummaryProps = {
-      reviews: [{ wordId: 'w1', rating: 'good', mode: 'words' }],
-      mode: 'words',
-      folderName: 'All Words',
-      onPracticeAll,
-      onToggleMode: vi.fn(),
-      onNavigateHome: vi.fn(),
-      onNavigateWords: vi.fn(),
-    };
-
-    const tree = SessionSummary(props);
-    const card = tree.props.children;
-    const buttonContainer = card.props.children[3];
-    const btnPracticeAll = buttonContainer.props.children[0];
-
-    btnPracticeAll.props.onClick();
-    expect(onPracticeAll).toHaveBeenCalledTimes(1);
-  });
-
-  it('triggers onToggleMode callback when Switch Mode button is clicked', () => {
     const onToggleMode = vi.fn();
+    const onNavigateHome = vi.fn();
+    const onNavigateWords = vi.fn();
+
     const props: SessionSummaryProps = {
       reviews: [{ wordId: 'w1', rating: 'good', mode: 'sentences' }],
       mode: 'sentences',
       folderName: 'All Words',
-      onPracticeAll: vi.fn(),
+      onPracticeAll,
       onToggleMode,
-      onNavigateHome: vi.fn(),
-      onNavigateWords: vi.fn(),
-    };
-
-    const tree = SessionSummary(props);
-    const card = tree.props.children;
-    const buttonContainer = card.props.children[3];
-    const btnToggleMode = buttonContainer.props.children[1];
-
-    btnToggleMode.props.onClick();
-    expect(onToggleMode).toHaveBeenCalledTimes(1);
-  });
-
-  it('triggers onNavigateHome callback when Home button is clicked', () => {
-    const onNavigateHome = vi.fn();
-    const props: SessionSummaryProps = {
-      reviews: [{ wordId: 'w1', rating: 'good', mode: 'words' }],
-      mode: 'words',
-      folderName: 'All Words',
-      onPracticeAll: vi.fn(),
-      onToggleMode: vi.fn(),
       onNavigateHome,
-      onNavigateWords: vi.fn(),
-    };
-
-    const tree = SessionSummary(props);
-    const card = tree.props.children;
-    const buttonContainer = card.props.children[3];
-    const btnHome = buttonContainer.props.children[2];
-
-    btnHome.props.onClick();
-    expect(onNavigateHome).toHaveBeenCalledTimes(1);
-  });
-
-  it('triggers onNavigateWords callback when Browse Words button is clicked', () => {
-    const onNavigateWords = vi.fn();
-    const props: SessionSummaryProps = {
-      reviews: [{ wordId: 'w1', rating: 'good', mode: 'words' }],
-      mode: 'words',
-      folderName: 'All Words',
-      onPracticeAll: vi.fn(),
-      onToggleMode: vi.fn(),
-      onNavigateHome: vi.fn(),
       onNavigateWords,
     };
 
     const tree = SessionSummary(props);
-    const card = tree.props.children;
-    const buttonContainer = card.props.children[3];
-    const btnWords = buttonContainer.props.children[3];
+    findElementByTestId(tree, 'btn-practice-all')?.props.onClick();
+    findElementByTestId(tree, 'btn-toggle-mode')?.props.onClick();
+    findElementByTestId(tree, 'btn-navigate-words')?.props.onClick();
+    findElementByTestId(tree, 'btn-navigate-home')?.props.onClick();
 
-    btnWords.props.onClick();
+    expect(onPracticeAll).toHaveBeenCalledTimes(1);
+    expect(onToggleMode).toHaveBeenCalledTimes(1);
     expect(onNavigateWords).toHaveBeenCalledTimes(1);
+    expect(onNavigateHome).toHaveBeenCalledTimes(1);
   });
 
-  it('renders Drill Missed (N) when needsReviewCount > 0 and triggers onDrillMissed', () => {
+  it('renders Drill Missed (N) when needsReviewCount > 0 and triggers all callbacks including utility mode switch', () => {
     const onDrillMissed = vi.fn();
-    const missedWord = {
-      id: 'w1',
-      word: 'ephemeral',
-      meaning: 'short-lived',
-      level: 'C1' as const,
-      created_at: '2025-01-01T00:00:00.000Z',
-      updated_at: 1,
-      sync_id: 's1',
-      deleted_at: null,
-      learning_state: {
-        id: 'ls1',
-        word_id: 'w1',
-        mastery: 1,
-        interval_step: 0,
-        next_review: '2025-01-02T00:00:00.000Z',
-        review_count: 1,
-        correct_count: 0,
-        wrong_count: 1,
-        consecutive_correct: 0,
-      },
-    };
+    const onPracticeAll = vi.fn();
+    const onToggleMode = vi.fn();
+    const onNavigateHome = vi.fn();
+    const onNavigateWords = vi.fn();
+    const missedWord = makeWord('w1', 'ephemeral', 'short-lived');
 
     const props: SessionSummaryProps = {
       reviews: [
@@ -269,23 +382,28 @@ describe('SessionSummary Action Callbacks', () => {
       folderName: 'All Words',
       missedWords: [missedWord],
       onDrillMissed,
-      onPracticeAll: vi.fn(),
-      onToggleMode: vi.fn(),
-      onNavigateHome: vi.fn(),
-      onNavigateWords: vi.fn(),
+      onPracticeAll,
+      onToggleMode,
+      onNavigateHome,
+      onNavigateWords,
     };
 
     const html = renderToStaticMarkup(<SessionSummary {...props} />);
     expect(html).toContain('Drill Missed (1)');
 
     const tree = SessionSummary(props);
-    const card = tree.props.children;
-    const buttonContainer = card.props.children[3];
-    const btnDrillMissed = buttonContainer.props.children[0];
-    btnDrillMissed.props.onClick();
+    findElementByTestId(tree, 'btn-drill-missed')?.props.onClick();
+    findElementByTestId(tree, 'btn-practice-all')?.props.onClick();
+    findElementByTestId(tree, 'btn-toggle-mode')?.props.onClick();
+    findElementByTestId(tree, 'btn-navigate-words')?.props.onClick();
+    findElementByTestId(tree, 'btn-navigate-home')?.props.onClick();
 
     expect(onDrillMissed).toHaveBeenCalledTimes(1);
     expect(onDrillMissed).toHaveBeenCalledWith([missedWord]);
+    expect(onPracticeAll).toHaveBeenCalledTimes(1);
+    expect(onToggleMode).toHaveBeenCalledTimes(1);
+    expect(onNavigateWords).toHaveBeenCalledTimes(1);
+    expect(onNavigateHome).toHaveBeenCalledTimes(1);
   });
 
   it('omits Drill Missed button when needsReviewCount is 0', () => {
@@ -304,5 +422,88 @@ describe('SessionSummary Action Callbacks', () => {
     );
 
     expect(html).not.toContain('Drill Missed');
+  });
+});
+
+describe('StudyEmptyState', () => {
+  it('renders calm Queue Complete heading and symmetric actions in words mode', () => {
+    const onPracticeAll = vi.fn();
+    const onToggleMode = vi.fn();
+    const onNavigateWords = vi.fn();
+    const onNavigateHome = vi.fn();
+
+    const html = renderToStaticMarkup(
+      <StudyEmptyState
+        mode="words"
+        onPracticeAll={onPracticeAll}
+        onToggleMode={onToggleMode}
+        onNavigateWords={onNavigateWords}
+        onNavigateHome={onNavigateHome}
+      />
+    );
+
+    expect(html).toContain('Queue Complete');
+    expect(html).toContain('All scheduled reviews for today are finished.');
+    expect(html).toContain('Practice All Words');
+    expect(html).toContain('Sentence Practice');
+    expect(html).toContain('Browse Words');
+    expect(html).toContain('Home');
+
+    const tree = StudyEmptyState({
+      mode: 'words',
+      onPracticeAll,
+      onToggleMode,
+      onNavigateWords,
+      onNavigateHome,
+    });
+    findElementByTestId(tree, 'btn-empty-practice-all')?.props.onClick();
+    findElementByTestId(tree, 'btn-empty-toggle-mode')?.props.onClick();
+    findElementByTestId(tree, 'btn-empty-browse-words')?.props.onClick();
+    findElementByTestId(tree, 'btn-empty-home')?.props.onClick();
+
+    expect(onPracticeAll).toHaveBeenCalledTimes(1);
+    expect(onToggleMode).toHaveBeenCalledTimes(1);
+    expect(onNavigateWords).toHaveBeenCalledTimes(1);
+    expect(onNavigateHome).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders calm Sentence Practice Complete heading and symmetric actions in sentences mode', () => {
+    const html = renderToStaticMarkup(
+      <StudyEmptyState
+        mode="sentences"
+        folderName="Academic"
+        isFolderFiltered={true}
+        onPracticeAll={vi.fn()}
+        onToggleMode={vi.fn()}
+        onNavigateWords={vi.fn()}
+        onNavigateHome={vi.fn()}
+      />
+    );
+
+    expect(html).toContain('Sentence Practice Complete');
+    expect(html).not.toContain('Sentence Practice Complete!');
+    expect(html).toContain('No sentence items due in &quot;Academic&quot; right now.');
+    expect(html).toContain('Practice All Sentences');
+    expect(html).toContain('Word Flashcards');
+    expect(html).toContain('Browse Words');
+    expect(html).toContain('Home');
+  });
+
+  it('gracefully falls back to primary actions when utility navigation callbacks are omitted', () => {
+    const html = renderToStaticMarkup(
+      <StudyEmptyState
+        mode="sentences"
+        description="No sentence practice cards due in this queue."
+        onPracticeAll={vi.fn()}
+        practiceAllLabel="Check Again"
+        onToggleMode={vi.fn()}
+      />
+    );
+
+    expect(html).toContain('Sentence Practice Complete');
+    expect(html).toContain('Check Again');
+    expect(html).toContain('Word Flashcards');
+    expect(html).not.toContain('Browse Words');
+    expect(html).not.toContain('Home');
   });
 });
