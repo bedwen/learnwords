@@ -291,7 +291,7 @@ describe('LAN Pairing Token & Route Restrictions', () => {
 
       const tokenPath = path.join(tempDir, 'http-lan-token');
       tokenManager = createLanTokenManager({ tokenFilePath: tokenPath });
-      const app = createApp({ tokenManager });
+      const app = createApp({ allowLan: true, tokenManager });
 
       await new Promise<void>((resolve) => {
         server = app.listen(0, '0.0.0.0', () => {
@@ -471,6 +471,7 @@ describe('LAN Pairing Token & Route Restrictions', () => {
       }
 
       const limitedApp = createApp({
+        allowLan: true,
         tokenManager,
         lanRateLimit: { windowMs: 60_000, limit: 3 },
       });
