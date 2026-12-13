@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { Button } from '../ui/Button';
@@ -12,9 +13,21 @@ interface WordFormProps {
   preSelectedFolderIds?: string[];
 }
 
+export function hasOptionalWordDetails(word?: WordWithState): boolean {
+  if (!word) return false;
+  return Boolean(
+    word.part_of_speech?.trim() ||
+    word.example_sentence?.trim() ||
+    word.example_translation?.trim() ||
+    word.notes?.trim() ||
+    (word.folderIds && word.folderIds.length > 0)
+  );
+}
+
 export function WordForm({ initialData, onSubmit, onCancel, preSelectedFolderIds }: WordFormProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showMoreDetails, setShowMoreDetails] = useState(() => hasOptionalWordDetails(initialData));
 
   const [word, setWord] = useState(initialData?.word || '');
   const [meaning, setMeaning] = useState(initialData?.meaning || '');
@@ -68,110 +81,134 @@ export function WordForm({ initialData, onSubmit, onCancel, preSelectedFolderIds
   };
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-      {error && (
-        <div className="p-3 bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300 rounded-lg text-sm">
-          {error}
-        </div>
-      )}
+    <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-6 pb-5 flex flex-col gap-4">
+        {error && (
+          <div className="p-3 bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300 rounded-lg text-sm">
+            {error}
+          </div>
+        )}
 
-      <Input
-        label="Word"
-        value={word}
-        onChange={(e) => setWord(e.target.value)}
-        required
-        placeholder="e.g. reluctant"
-      />
+        <Input
+          label="Word"
+          value={word}
+          onChange={(e) => setWord(e.target.value)}
+          required
+          placeholder="e.g. reluctant"
+        />
 
-      <Input
-        label="Meaning"
-        value={meaning}
-        onChange={(e) => setMeaning(e.target.value)}
-        required
-        placeholder="reluctant / unwilling"
-      />
+        <Input
+          label="Meaning"
+          value={meaning}
+          onChange={(e) => setMeaning(e.target.value)}
+          required
+          placeholder="reluctant / unwilling"
+        />
 
-      <div className="flex gap-4">
-        <div className="flex-1">
-          <Select
-            label="CEFR Level"
-            value={level}
-            onChange={(e) => setLevel(e.target.value as CEFRLevel)}
-            required
-            options={[
-              { value: 'A1', label: 'A1' },
-              { value: 'A2', label: 'A2' },
-              { value: 'B1', label: 'B1' },
-              { value: 'B2', label: 'B2' },
-              { value: 'C1', label: 'C1' },
-              { value: 'C2', label: 'C2' },
-            ]}
-          />
-        </div>
-        <div className="flex-1">
-          <Input
-            label="Part of Speech"
-            value={partOfSpeech}
-            onChange={(e) => setPartOfSpeech(e.target.value)}
-            placeholder="e.g. adjective"
-          />
+        <Select
+          label="CEFR Level"
+          value={level}
+          onChange={(e) => setLevel(e.target.value as CEFRLevel)}
+          required
+          options={[
+            { value: 'A1', label: 'A1' },
+            { value: 'A2', label: 'A2' },
+            { value: 'B1', label: 'B1' },
+            { value: 'B2', label: 'B2' },
+            { value: 'C1', label: 'C1' },
+            { value: 'C2', label: 'C2' },
+          ]}
+        />
+
+        {/* Collapsible Optional Details */}
+        <div className="pt-1">
+          <button
+            type="button"
+            id="word-form-more-details-toggle"
+            aria-expanded={showMoreDetails}
+            aria-controls="word-form-more-details"
+            onClick={() => setShowMoreDetails((prev) => !prev)}
+            className="w-full flex items-center justify-between gap-2 min-h-[44px] px-3.5 py-2 rounded-xl border border-border bg-secondary/40 hover:bg-secondary/70 text-sm font-medium text-foreground transition-colors cursor-pointer touch-manipulation"
+          >
+            <span>More details (example, notes, folders)</span>
+            <ChevronDown
+              className={`h-4 w-4 text-muted-foreground shrink-0 transition-transform duration-150 ${
+                showMoreDetails ? 'rotate-180' : ''
+              }`}
+              aria-hidden="true"
+            />
+          </button>
+
+          {showMoreDetails && (
+            <div id="word-form-more-details" className="mt-4 flex flex-col gap-4">
+              <Input
+                label="Part of Speech"
+                value={partOfSpeech}
+                onChange={(e) => setPartOfSpeech(e.target.value)}
+                placeholder="e.g. adjective"
+              />
+
+              <Input
+                label="Example Sentence"
+                value={exampleSentence}
+                onChange={(e) => setExampleSentence(e.target.value)}
+                placeholder="She was reluctant to accept the offer."
+              />
+
+              <Input
+                label="Example Translation"
+                value={exampleTranslation}
+                onChange={(e) => setExampleTranslation(e.target.value)}
+                placeholder="translation of the example"
+              />
+
+              <Input
+                label="Notes"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+
+              {/* Folder selection */}
+              {folders.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    Folders
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {folders.map((folder) => {
+                      const isSelected = selectedFolderIds.includes(folder.id);
+                      return (
+                        <button
+                          key={folder.id}
+                          type="button"
+                          onClick={() => toggleFolder(folder.id)}
+                          className={`inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[38px] px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors cursor-pointer touch-manipulation ${
+                            isSelected
+                              ? 'border-primary bg-primary text-primary-foreground'
+                              : 'border-border bg-card text-foreground hover:bg-secondary/60'
+                          }`}
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+                            style={{ backgroundColor: isSelected ? 'currentColor' : folder.color }}
+                          />
+                          {folder.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-xs text-muted-foreground">Tap to toggle folder membership</p>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
-      <Input
-        label="Example Sentence"
-        value={exampleSentence}
-        onChange={(e) => setExampleSentence(e.target.value)}
-        placeholder="She was reluctant to accept the offer."
-      />
-
-      <Input
-        label="Example Translation"
-        value={exampleTranslation}
-        onChange={(e) => setExampleTranslation(e.target.value)}
-        placeholder="translation of the example"
-      />
-
-      <Input
-        label="Notes"
-        value={notes}
-        onChange={(e) => setNotes(e.target.value)}
-      />
-
-      {/* Folder selection */}
-      {folders.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Folders
-          </label>
-          <div className="flex flex-wrap gap-2">
-            {folders.map((folder) => {
-              const isSelected = selectedFolderIds.includes(folder.id);
-              return (
-                <button
-                  key={folder.id}
-                  type="button"
-                  onClick={() => toggleFolder(folder.id)}
-                  className={`inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[38px] px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors cursor-pointer touch-manipulation ${
-                    isSelected
-                      ? 'border-primary bg-primary text-primary-foreground'
-                      : 'border-border bg-card text-foreground hover:bg-secondary/60'
-                  }`}
-                >
-                  <span
-                    className="w-2.5 h-2.5 rounded-full flex-shrink-0"
-                    style={{ backgroundColor: isSelected ? 'currentColor' : folder.color }}
-                  />
-                  {folder.name}
-                </button>
-              );
-            })}
-          </div>
-          <p className="text-xs text-muted-foreground">Tap to toggle folder membership</p>
-        </div>
-      )}
-
-      <div className="flex justify-end gap-3 mt-2 pt-4 border-t border-border">
+      <div
+        data-testid="word-form-footer"
+        className="shrink-0 flex justify-end gap-3 px-5 sm:px-6 pt-3.5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-5 border-t border-border bg-card"
+      >
         <Button type="button" variant="secondary" onClick={onCancel}>
           Cancel
         </Button>

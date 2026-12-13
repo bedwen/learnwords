@@ -156,6 +156,7 @@ export interface Folder {
 export interface FolderListResponse {
   folders: Folder[];
   ungroupedCount: number;
+  totalWordCount?: number;
 }
 
 // Review History types

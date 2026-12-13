@@ -227,6 +227,18 @@ describe('FolderService', () => {
       expect(f1?.wordCount).toBe(2); // word1, word2
       expect(f2?.wordCount).toBe(2); // word2, word3
       expect(result.ungroupedCount).toBe(2); // word4, word5
+      expect(result.totalWordCount).toBe(5); // word2 counted once despite being in 2 folders
+    });
+
+    it('should exclude soft-deleted words from totalWordCount in listFolders', () => {
+      const folder = FolderService.createFolder('Active', '#3b82f6');
+      const w1 = WordService.createWord({ word: 'keep', meaning: 'retain', level: 'A1', folderIds: [folder.id] });
+      const w2 = WordService.createWord({ word: 'discard', meaning: 'throw away', level: 'B1', folderIds: [folder.id] });
+
+      expect(FolderService.listFolders().totalWordCount).toBe(2);
+      WordService.deleteWord(w2.id);
+      expect(FolderService.listFolders().totalWordCount).toBe(1);
+      expect(w1.id).toBeTruthy();
     });
 
     it('should update ungroupedCount when words gain or lose folder associations', () => {
