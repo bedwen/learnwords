@@ -157,7 +157,6 @@ interface SentencePracticeViewProps {
   restoreRevealedKey?: number;
   restoredAttempt?: SentenceAttemptSnapshot | null;
   shortcutsDisabled?: boolean;
-  undoBar?: React.ReactNode;
 }
 
 export function SentencePracticeView({
@@ -174,7 +173,6 @@ export function SentencePracticeView({
   restoreRevealedKey = 0,
   restoredAttempt = null,
   shortcutsDisabled = false,
-  undoBar,
 }: SentencePracticeViewProps) {
   const [direction, setDirection] = useState<SentencePracticeDirection>(() => {
     try {
@@ -753,7 +751,6 @@ export function SentencePracticeView({
           </div>
         )}
       </Card>
-      {undoBar}
     </div>
   );
 }
