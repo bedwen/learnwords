@@ -8,7 +8,12 @@ import studyRouter from './routes/study';
 import homeRouter from './routes/home';
 import foldersRouter from './routes/folders';
 import dataRouter from './routes/data';
-import syncRouter from './routes/sync';
+import { createSyncRouter } from './routes/sync';
+import {
+  createLanAuthMiddleware,
+  createLanTokenManager,
+  type LanTokenManager,
+} from './lanAuth';
 
 /**
  * Browser and Capacitor WebView origins allowed to call the API (see D018).
@@ -102,8 +107,14 @@ function jsonBodyParser(req: Request, res: Response, next: NextFunction): void {
   standardJsonParser(req, res, next);
 }
 
-export function createApp(): express.Express {
+export interface CreateAppOptions {
+  tokenManager?: LanTokenManager;
+  port?: number;
+}
+
+export function createApp(options: CreateAppOptions = {}): express.Express {
   const app = express();
+  const tokenManager = options.tokenManager ?? createLanTokenManager();
 
   app.disable('x-powered-by');
   app.use(securityHeaders);
@@ -113,6 +124,7 @@ export function createApp(): express.Express {
       origin: (origin, callback) => callback(null, isAllowedOrigin(origin)),
     })
   );
+  app.use(createLanAuthMiddleware(tokenManager));
   app.use(jsonBodyParser);
 
   app.use('/api/words', wordsRouter);
@@ -121,7 +133,7 @@ export function createApp(): express.Express {
   app.use('/api/dashboard', homeRouter);
   app.use('/api/folders', foldersRouter);
   app.use('/api/data', dataRouter);
-  app.use('/api/sync', syncRouter);
+  app.use('/api/sync', createSyncRouter({ tokenManager, port: options.port }));
 
   // Health check endpoint
   app.get('/api/health', (_req, res) => {

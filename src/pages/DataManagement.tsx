@@ -10,6 +10,11 @@ import {
   RefreshCw,
   Wifi,
   Copy,
+  KeyRound,
+  Eye,
+  EyeOff,
+  RotateCcw,
+  ShieldAlert,
 } from 'lucide-react';
 import Papa from 'papaparse';
 import {
@@ -20,6 +25,7 @@ import {
   exportSyncBundle as apiExportSyncBundle,
   importSyncBundle as apiImportSyncBundle,
   syncWithLanPeer,
+  rotateLanSyncToken,
   ExportData,
   CsvImportResult,
 } from '../api/data';
@@ -29,8 +35,10 @@ import { isMobileApp } from '../platform';
 import {
   getLastSuccessfulSyncTime,
   getStoredPeerUrl,
+  getStoredPeerToken,
+  setStoredPeerToken,
   normalizePeerUrl,
-  checkPeerHealth,
+  verifyPeerConnection,
   LAST_SUCCESSFUL_SYNC_KEY,
   PEER_URL_KEY,
 } from '../sync/autoSync';
@@ -59,9 +67,14 @@ export function DataManagement() {
   const [peerUrl, setPeerUrl] = useState(() => {
     return getStoredPeerUrl() || (isMobileApp() ? '' : 'http://localhost:3001');
   });
+  const [peerToken, setPeerToken] = useState(() => getStoredPeerToken() || '');
+  const [showPeerToken, setShowPeerToken] = useState(false);
   const [isLanSyncing, setIsLanSyncing] = useState(false);
   const [isTestingPeer, setIsTestingPeer] = useState(false);
   const [desktopPeerUrl, setDesktopPeerUrl] = useState<string | null>(null);
+  const [desktopPairingToken, setDesktopPairingToken] = useState<string | null>(null);
+  const [showDesktopToken, setShowDesktopToken] = useState(false);
+  const [isRotatingToken, setIsRotatingToken] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState<string | null>(() => getLastSuccessfulSyncTime());
 
   const handlePeerUrlChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -70,6 +83,32 @@ export function DataManagement() {
     if (typeof localStorage !== 'undefined') {
       const normalized = normalizePeerUrl(val);
       localStorage.setItem(PEER_URL_KEY, normalized || val.trim());
+    }
+  };
+
+  const handlePeerTokenChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = e.target.value;
+    setPeerToken(val);
+    setStoredPeerToken(val);
+  };
+
+  const handleRotatePairingToken = async () => {
+    setIsRotatingToken(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const nextToken = await rotateLanSyncToken();
+      setDesktopPairingToken(nextToken);
+      setShowDesktopToken(true);
+      const msg = 'LAN pairing token rotated. Previously paired devices must enter the new token to sync.';
+      setSuccess(msg);
+      toast.success(msg);
+    } catch (err: any) {
+      const msg = err.message || 'Failed to rotate LAN pairing token.';
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setIsRotatingToken(false);
     }
   };
 
@@ -85,16 +124,21 @@ export function DataManagement() {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(PEER_URL_KEY, normalized);
     }
+    setStoredPeerToken(peerToken);
 
     setIsTestingPeer(true);
     setError(null);
     setSuccess(null);
     try {
-      const reachable = await checkPeerHealth(normalized, 3000);
-      if (reachable) {
-        const msg = `Peer (${normalized}) is online and reachable!`;
+      const check = await verifyPeerConnection(normalized, peerToken, 3000);
+      if (check.reachable && check.authenticated) {
+        const msg = `Peer (${normalized}) is online and pairing token verified!`;
         setSuccess(msg);
         toast.success(msg);
+      } else if (check.reachable && !check.authenticated) {
+        const msg = `Reached ${normalized}, but the pairing token is missing or invalid. Copy the LAN Pairing Token from your desktop server.`;
+        setError(msg);
+        toast.error(msg);
       } else {
         const msg = `Could not reach ${normalized}. Ensure the desktop server is running with --lan and both devices are on the same Wi-Fi.`;
         setError(msg);
@@ -113,12 +157,13 @@ export function DataManagement() {
         localStorage.setItem(PEER_URL_KEY, normalized);
       }
     }
+    setStoredPeerToken(peerToken);
 
     setIsLanSyncing(true);
     setError(null);
     setSuccess(null);
     try {
-      const res = await syncWithLanPeer(normalized || peerUrl);
+      const res = await syncWithLanPeer(normalized || peerUrl, peerToken);
       if (res.success) {
         const msg = `Synced: ${res.summary}`;
         setSuccess(msg);
@@ -178,6 +223,9 @@ export function DataManagement() {
         .then((data) => {
           if (data?.peerUrl) {
             setDesktopPeerUrl(data.peerUrl);
+          }
+          if (data?.pairingToken) {
+            setDesktopPairingToken(data.pairingToken);
           }
         })
         .catch(() => {});
@@ -554,10 +602,16 @@ export function DataManagement() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="p-4 rounded-xl bg-secondary/30 border border-border text-xs leading-relaxed text-muted-foreground space-y-2">
+              <div className="p-4 rounded-xl bg-secondary/30 border border-border text-xs leading-relaxed text-muted-foreground space-y-2.5">
                 <p>
-                  <strong className="text-foreground">Wi-Fi Synchronization:</strong> Enter the IP address of your LearnWords peer node (e.g., <code className="text-primary font-mono font-medium">192.168.1.100:3001</code>). Make sure both devices are connected to the same Wi-Fi network and the desktop server is started with <code className="text-foreground font-mono">npm run dev:lan</code>.
+                  <strong className="text-foreground">Wi-Fi Synchronization:</strong> Enter the IP address and pairing token of your LearnWords peer node (e.g., <code className="text-primary font-mono font-medium">192.168.1.100:3001</code>). Make sure both devices are connected to the same Wi-Fi network and the desktop server is started with <code className="text-foreground font-mono">npm run dev:lan</code>.
                 </p>
+                <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-amber-700 dark:text-amber-300">
+                  <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>
+                    <strong>Trusted networks only:</strong> LAN sync runs over local HTTP without TLS. Only enable LAN mode and share your pairing token on private, trusted Wi-Fi networks.
+                  </span>
+                </div>
                 {!isMobileApp() && desktopPeerUrl && (
                   <div className="pt-2 mt-2 border-t border-border/60 flex flex-wrap items-center justify-between gap-2">
                     <span>
@@ -582,6 +636,63 @@ export function DataManagement() {
                     </Button>
                   </div>
                 )}
+                {!isMobileApp() && desktopPairingToken && (
+                  <div className="pt-2 mt-2 border-t border-border/60 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5">
+                        <KeyRound className="h-3.5 w-3.5 text-primary shrink-0" />
+                        <strong className="text-foreground">LAN Pairing Token:</strong>{' '}
+                        <code className="text-primary font-mono font-semibold break-all">
+                          {showDesktopToken
+                            ? desktopPairingToken
+                            : `${desktopPairingToken.slice(0, 8)}••••••••••••••••••••••••${desktopPairingToken.slice(-4)}`}
+                        </code>
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="md:h-7 px-2 text-xs gap-1"
+                          onClick={() => setShowDesktopToken((prev) => !prev)}
+                        >
+                          {showDesktopToken ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                          <span>{showDesktopToken ? 'Hide' : 'Show'}</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="md:h-7 px-2 text-xs gap-1"
+                          onClick={() => {
+                            if (navigator?.clipboard?.writeText) {
+                              navigator.clipboard.writeText(desktopPairingToken).then(() => {
+                                toast.success('Copied LAN pairing token to clipboard!');
+                              }).catch(() => {});
+                            }
+                          }}
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          <span>Copy</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="md:h-7 px-2 text-xs gap-1 text-destructive hover:text-destructive"
+                          onClick={handleRotatePairingToken}
+                          disabled={isRotatingToken}
+                        >
+                          <RotateCcw className={`h-3.5 w-3.5 ${isRotatingToken ? 'animate-spin' : ''}`} />
+                          <span>{isRotatingToken ? 'Rotating...' : 'Rotate Token'}</span>
+                        </Button>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      Enter this token once on your Android device to pair. Rotating the token immediately revokes all previously paired devices.
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-3 pt-1">
@@ -596,6 +707,35 @@ export function DataManagement() {
                     placeholder="e.g. 192.168.1.100:3001"
                     disabled={isLanSyncing || isTestingPeer || isProcessing}
                   />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-foreground">
+                    LAN Pairing Token
+                  </label>
+                  <div className="flex gap-2">
+                    <Input
+                      type={showPeerToken ? 'text' : 'password'}
+                      value={peerToken}
+                      onChange={handlePeerTokenChange}
+                      placeholder="Paste 64-character token from desktop server"
+                      autoComplete="off"
+                      spellCheck={false}
+                      disabled={isLanSyncing || isTestingPeer || isProcessing}
+                      className="font-mono"
+                    />
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setShowPeerToken((prev) => !prev)}
+                      disabled={isLanSyncing || isTestingPeer || isProcessing}
+                      className="shrink-0 px-3"
+                      aria-label={showPeerToken ? 'Hide pairing token' : 'Show pairing token'}
+                    >
+                      {showPeerToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </Button>
+                  </div>
                 </div>
 
                 <div className="flex items-center justify-between text-xs text-muted-foreground px-0.5">
