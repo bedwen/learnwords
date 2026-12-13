@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import {
   applyStudyRating,
   patchWordInSession,
+  PendingReview,
+  SentenceAttemptSnapshot,
   StudySessionState,
   UNDO_WINDOW_MS,
 } from '../src/learning/studySession';
@@ -208,5 +210,90 @@ describe('Deferred undo, word patching, and compact controls', () => {
     );
     expect(revealedHtml).toContain('btn-speak-prompt');
     expect(revealedHtml).toContain('btn-speak-reference');
+  });
+
+  it('snapshots sentence attempt on PendingReview and restores typed input and target status on undo', () => {
+    const w1 = makeWord('w1', 'run');
+    w1.example_sentence = 'He ran five miles before breakfast.';
+    const w2 = makeWord('w2', 'category');
+
+    const previousState: StudySessionState = {
+      queue: [w1, w2],
+      sessionReviews: [],
+      reDrillCounts: {},
+      missedWords: [],
+      sessionKind: 'scheduled',
+    };
+    const attempt: SentenceAttemptSnapshot = {
+      input: 'He ran five miles before breakfast.',
+      hintLevel: 2,
+    };
+
+    const pending: PendingReview = {
+      wordId: w1.id,
+      wordText: w1.word,
+      rating: 'good',
+      mode: 'sentences',
+      shouldSubmitReview: true,
+      previousState,
+      sentenceAttempt: attempt,
+    };
+
+    expect(pending.sentenceAttempt).toEqual({
+      input: 'He ran five miles before breakfast.',
+      hintLevel: 2,
+    });
+
+    const originalStorage = globalThis.localStorage;
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: {
+        getItem: (key: string) =>
+          key === 'learnwords_sentence_direction' ? 'translation_to_sentence' : null,
+        setItem: vi.fn(),
+        removeItem: vi.fn(),
+      },
+      configurable: true,
+    });
+
+    try {
+      const restoredHtml = renderToStaticMarkup(
+        React.createElement(SentencePracticeView, {
+          queue: pending.previousState.queue,
+          folders: [],
+          onReview: vi.fn(),
+          onSwitchToFlashcards: vi.fn(),
+          onRefreshQueue: vi.fn(),
+          restoreRevealedKey: 1,
+          restoredAttempt: pending.sentenceAttempt,
+        })
+      );
+
+      expect(restoredHtml).toContain('He ran five miles before breakfast.');
+      expect(restoredHtml).not.toContain('(No text entered)');
+      expect(restoredHtml).toContain('data-status="present"');
+      expect(restoredHtml).toContain('Target word used');
+
+      // Empty-attempt undo fallback renders cleanly without error
+      const emptyRestoredHtml = renderToStaticMarkup(
+        React.createElement(SentencePracticeView, {
+          queue: pending.previousState.queue,
+          folders: [],
+          onReview: vi.fn(),
+          onSwitchToFlashcards: vi.fn(),
+          onRefreshQueue: vi.fn(),
+          restoreRevealedKey: 2,
+          restoredAttempt: { input: '', hintLevel: 0 },
+        })
+      );
+
+      expect(emptyRestoredHtml).toContain('(No text entered)');
+      expect(emptyRestoredHtml).toContain('data-status="missing"');
+      expect(emptyRestoredHtml).toContain('Target word missing');
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', {
+        value: originalStorage,
+        configurable: true,
+      });
+    }
   });
 });
