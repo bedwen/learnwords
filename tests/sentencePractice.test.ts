@@ -18,7 +18,10 @@ import { clearCache, getCached } from '../src/api/cache';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { LearningState, WordWithState, ReviewRating } from '../src/types';
-import { SentencePracticeView } from '../src/components/study/SentencePracticeView';
+import {
+  SentencePracticeView,
+  shouldAutoFocusSentenceInput,
+} from '../src/components/study/SentencePracticeView';
 
 vi.mock('../server/db', () => ({
   getDatabase: () => globalThis.__TEST_DB__,
@@ -642,6 +645,108 @@ describe('Sentence Translation Practice', () => {
 
       expect(failingSubmitReview).toHaveBeenCalledWith('w1', 'good');
       expect(toastApi.error).toHaveBeenCalledWith('Failed to submit review. Please try again.');
+    });
+
+    it('renders all four SRS rating controls and comparison blocks when revealed', () => {
+      const html = renderToStaticMarkup(
+        React.createElement(SentencePracticeView, {
+          queue: [mockWord1],
+          folders: [],
+          onReview: vi.fn(),
+          onSwitchToFlashcards: vi.fn(),
+          onRefreshQueue: vi.fn(),
+          defaultRevealed: true,
+        })
+      );
+
+      expect(html).toContain('Reference');
+      expect(html).toContain('Kayitlari tutma konusunda cok titizdi.');
+      expect(html).toContain('Your Answer');
+      expect(html).toContain('meticulous');
+      expect(html).toContain('showing great attention to detail');
+      expect(html).toContain('Again');
+      expect(html).toContain('Hard');
+      expect(html).toContain('Good');
+      expect(html).toContain('Easy');
+      expect(html).not.toContain('Check Answer');
+    });
+  });
+
+  describe('Auto-focus Guard (Mobile & Touch Devices)', () => {
+    const originalWindow = globalThis.window;
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      if (originalWindow === undefined) {
+        delete (globalThis as any).window;
+      } else {
+        Object.defineProperty(globalThis, 'window', {
+          value: originalWindow,
+          writable: true,
+          configurable: true,
+        });
+      }
+    });
+
+    it('skips auto-focus when isMobileApp() is true', () => {
+      vi.spyOn(platform, 'isMobileApp').mockReturnValue(true);
+      Object.defineProperty(globalThis, 'window', {
+        value: {
+          matchMedia: vi.fn().mockReturnValue({ matches: false }),
+        },
+        writable: true,
+        configurable: true,
+      });
+
+      expect(shouldAutoFocusSentenceInput()).toBe(false);
+    });
+
+    it('skips auto-focus when (pointer: coarse) matches', () => {
+      vi.spyOn(platform, 'isMobileApp').mockReturnValue(false);
+      const matchMediaMock = vi.fn().mockImplementation((query: string) => ({
+        matches: query === '(pointer: coarse)',
+      }));
+      Object.defineProperty(globalThis, 'window', {
+        value: { matchMedia: matchMediaMock },
+        writable: true,
+        configurable: true,
+      });
+
+      expect(shouldAutoFocusSentenceInput()).toBe(false);
+      expect(matchMediaMock).toHaveBeenCalledWith('(pointer: coarse)');
+    });
+
+    it('preserves auto-focus on desktop when not mobile app and pointer is fine', () => {
+      vi.spyOn(platform, 'isMobileApp').mockReturnValue(false);
+      Object.defineProperty(globalThis, 'window', {
+        value: {
+          matchMedia: vi.fn().mockReturnValue({ matches: false }),
+        },
+        writable: true,
+        configurable: true,
+      });
+
+      expect(shouldAutoFocusSentenceInput()).toBe(true);
+    });
+
+    it('handles undefined window.matchMedia safely on desktop', () => {
+      vi.spyOn(platform, 'isMobileApp').mockReturnValue(false);
+      Object.defineProperty(globalThis, 'window', {
+        value: {},
+        writable: true,
+        configurable: true,
+      });
+
+      expect(() => shouldAutoFocusSentenceInput()).not.toThrow();
+      expect(shouldAutoFocusSentenceInput()).toBe(true);
+    });
+
+    it('returns false safely when window is undefined (SSR)', () => {
+      vi.spyOn(platform, 'isMobileApp').mockReturnValue(false);
+      delete (globalThis as any).window;
+
+      expect(() => shouldAutoFocusSentenceInput()).not.toThrow();
+      expect(shouldAutoFocusSentenceInput()).toBe(false);
     });
   });
 });

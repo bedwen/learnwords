@@ -467,7 +467,7 @@ export function Study({ folderId }: StudyProps = {}) {
       className={`flex flex-col items-center w-full ${
         currentMode === 'words'
           ? 'h-[100dvh] md:h-auto md:min-h-[calc(100vh-140px)] overflow-hidden md:overflow-visible'
-          : 'min-h-[100dvh] md:min-h-[calc(100vh-140px)]'
+          : 'justify-start h-auto min-h-[100dvh] overflow-visible md:min-h-[calc(100vh-140px)]'
       } md:justify-center`}
     >
       {/* Minimal Session Top Bar */}
@@ -585,7 +585,7 @@ export function Study({ folderId }: StudyProps = {}) {
       </div>
 
       {currentMode === 'sentences' ? (
-        <div className="w-full flex justify-center px-4 md:px-0 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] md:pb-6">
+        <div className="w-full flex justify-center px-4 md:px-0 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] md:pb-6">
           <SentencePracticeView
             queue={queue}
             folders={folders}
