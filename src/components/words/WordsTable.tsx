@@ -1,6 +1,15 @@
-import { useEffect, useRef } from 'react';
-import { Pencil, FolderMinus, Trash2, BookOpen, RotateCcw, MessageSquareText } from 'lucide-react';
-import { WordWithState } from '../../types';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Pencil,
+  FolderMinus,
+  Trash2,
+  BookOpen,
+  RotateCcw,
+  MessageSquareText,
+  ChevronDown,
+  Folder as FolderIcon,
+} from 'lucide-react';
+import { Folder, WordWithState } from '../../types';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import {
@@ -14,6 +23,7 @@ import {
 
 interface WordsTableProps {
   words: WordWithState[];
+  folders?: Folder[];
   loading: boolean;
   error: string | null;
   isUngrouped: boolean;
@@ -39,6 +49,7 @@ export function isSentencePracticeReady(
 
 export function WordsTable({
   words,
+  folders = [],
   loading,
   error,
   isUngrouped,
@@ -53,8 +64,19 @@ export function WordsTable({
   onPermanentDeleteWord,
 }: WordsTableProps) {
   const headerCheckboxRef = useRef<HTMLInputElement>(null);
+  const [expandedWordIds, setExpandedWordIds] = useState<Set<string>>(new Set());
   const allSelected = words.length > 0 && words.every((w) => selectedWordIds.has(w.id));
   const someSelected = words.some((w) => selectedWordIds.has(w.id));
+  const folderById = new Map(folders.map((folder) => [folder.id, folder]));
+
+  const toggleExpand = (id: string) => {
+    setExpandedWordIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (headerCheckboxRef.current) {
@@ -119,132 +141,254 @@ export function WordsTable({
               <TableBody>
                 {words.map((word) => {
                   const isSelected = selectedWordIds.has(word.id);
+                  const isExpanded = expandedWordIds.has(word.id);
                   const statusLabel = getStatusLabel(word.learning_state.mastery);
                   const sentenceReady = isSentencePracticeReady(word);
+                  const wordFolders = (word.folderIds ?? [])
+                    .map((id) => folderById.get(id))
+                    .filter((folder): folder is Folder => Boolean(folder));
+                  const hasOptionalDetail = Boolean(
+                    word.example_sentence?.trim() ||
+                    word.example_translation?.trim() ||
+                    word.notes?.trim()
+                  );
 
                   return (
-                    <TableRow
-                      key={word.id}
-                      className={`transition-colors ${
-                        isSelected ? 'bg-secondary/60' : 'hover:bg-secondary/30'
-                      }`}
-                    >
-                      <TableCell className="pl-5 pr-2 py-3.5 w-10">
-                        <input
-                          id={`word-select-${word.id}`}
-                          type="checkbox"
-                          className={checkboxClass}
-                          checked={isSelected}
-                          onChange={() => onToggleSelect(word.id)}
-                          aria-label={`Select ${word.word}`}
-                        />
-                      </TableCell>
-                      <TableCell className="px-5 py-3.5">
-                        <div className="flex flex-col gap-0.5">
-                          <div className="flex items-baseline gap-2">
-                            <span className="font-serif text-base font-medium text-foreground select-text">{word.word}</span>
-                            {word.part_of_speech && (
-                              <span className="font-serif text-xs text-muted-foreground italic">
-                                {word.part_of_speech}
+                    <React.Fragment key={word.id}>
+                      <TableRow
+                        className={`transition-colors ${
+                          isSelected
+                            ? 'bg-secondary/60'
+                            : isExpanded
+                              ? 'bg-accent/35 hover:bg-accent/50'
+                              : 'hover:bg-secondary/30'
+                        }`}
+                      >
+                        <TableCell className="pl-5 pr-2 py-4 w-10 align-top">
+                          <input
+                            id={`word-select-${word.id}`}
+                            type="checkbox"
+                            className={`${checkboxClass} mt-0.5`}
+                            checked={isSelected}
+                            onChange={() => onToggleSelect(word.id)}
+                            aria-label={`Select ${word.word}`}
+                          />
+                        </TableCell>
+                        <TableCell className="px-5 py-4 align-top">
+                          <div className="flex flex-col gap-0.5">
+                            <div className="flex items-baseline gap-2">
+                              <span className="font-serif text-base font-medium text-foreground select-text">{word.word}</span>
+                              {word.part_of_speech && (
+                                <span className="font-serif text-xs text-muted-foreground italic">
+                                  {word.part_of_speech}
+                                </span>
+                              )}
+                            </div>
+                            {sentenceReady && (
+                              <span
+                                className="inline-flex items-center gap-1 text-[11px] text-primary/80 dark:text-primary/85 font-normal"
+                                title="Ready for Sentence Practice"
+                              >
+                                <MessageSquareText className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                <span>Sentence ready</span>
                               </span>
                             )}
                           </div>
-                          {sentenceReady && (
-                            <span
-                              className="inline-flex items-center gap-1 text-[11px] text-primary/80 dark:text-primary/85 font-normal"
-                              title="Ready for Sentence Practice"
-                            >
-                              <MessageSquareText className="h-3 w-3 shrink-0" aria-hidden="true" />
-                              <span>Sentence ready</span>
-                            </span>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell className="px-4 py-3.5">
-                        <Badge variant={word.level} className="font-semibold text-[11px] px-2 py-0">
-                          {word.level}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="px-5 py-3.5 text-sm text-foreground/85 max-w-xs truncate select-text">
-                        {word.meaning}
-                      </TableCell>
-                      {isTrash ? (
-                        <TableCell className="px-4 py-3.5 text-muted-foreground text-xs tabular-nums">
-                          {word.deleted_at ? new Date(word.deleted_at).toLocaleDateString() : '—'}
                         </TableCell>
-                      ) : (
-                        <TableCell className="px-4 py-3.5">
-                          <Badge variant={statusLabel as any} className="text-[11px] px-2 py-0">
-                            {statusLabel}
+                        <TableCell className="px-4 py-4 align-top">
+                          <Badge variant={word.level} className="font-semibold text-[11px] px-2 py-0">
+                            {word.level}
                           </Badge>
                         </TableCell>
-                      )}
-                      <TableCell className="px-5 py-3.5 text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          {isTrash ? (
-                            <>
-                              <Button
-                                id={`restore-word-${word.id}`}
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => onRestoreWord?.(word)}
-                                className="h-8 px-2 text-muted-foreground hover:text-primary"
-                                title="Restore word"
-                              >
-                                <RotateCcw className="h-3.5 w-3.5" />
-                                <span className="ml-1 text-xs">Restore</span>
-                              </Button>
-                              <Button
-                                id={`permanent-delete-word-${word.id}`}
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => onPermanentDeleteWord?.(word)}
-                                className="h-8 px-2 text-muted-foreground hover:text-destructive"
-                                title="Delete forever"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                <span className="ml-1 text-xs">Delete Forever</span>
-                              </Button>
-                            </>
-                          ) : (
-                            <>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => onEditWord?.(word)}
-                                className="h-8 px-2 text-muted-foreground hover:text-foreground"
-                                title="Edit word"
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                                <span className="ml-1 text-xs">Edit</span>
-                              </Button>
-                              {!isUngrouped && (
+                        <TableCell className="px-5 py-4 align-top text-sm text-foreground/85 max-w-md">
+                          <p
+                            className="line-clamp-2 break-words leading-relaxed select-text"
+                            title={word.meaning}
+                          >
+                            {word.meaning}
+                          </p>
+                        </TableCell>
+                        {isTrash ? (
+                          <TableCell className="px-4 py-4 align-top text-muted-foreground text-xs tabular-nums">
+                            {word.deleted_at ? new Date(word.deleted_at).toLocaleDateString() : '—'}
+                          </TableCell>
+                        ) : (
+                          <TableCell className="px-4 py-4 align-top">
+                            <Badge variant={statusLabel as any} className="text-[11px] px-2 py-0">
+                              {statusLabel}
+                            </Badge>
+                          </TableCell>
+                        )}
+                        <TableCell className="px-5 py-4 align-top text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            {isTrash && (
+                              <>
                                 <Button
+                                  id={`restore-word-${word.id}`}
                                   variant="ghost"
                                   size="sm"
-                                  onClick={() => onRemoveFromFolder?.(word)}
-                                  className="h-8 px-2 text-muted-foreground hover:text-recall-hard"
-                                  title="Remove from folder"
+                                  onClick={() => onRestoreWord?.(word)}
+                                  className="h-8 px-2 text-muted-foreground hover:text-primary"
+                                  title="Restore word"
                                 >
-                                  <FolderMinus className="h-3.5 w-3.5" />
-                                  <span className="ml-1 text-xs">Remove</span>
+                                  <RotateCcw className="h-3.5 w-3.5" />
+                                  <span className="ml-1 text-xs">Restore</span>
                                 </Button>
-                              )}
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => onDeleteWord?.(word)}
-                                className="h-8 px-2 text-muted-foreground hover:text-destructive"
-                                title="Delete word"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                <span className="ml-1 text-xs">Delete</span>
-                              </Button>
-                            </>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
+                                <Button
+                                  id={`permanent-delete-word-${word.id}`}
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => onPermanentDeleteWord?.(word)}
+                                  className="h-8 px-2 text-muted-foreground hover:text-destructive"
+                                  title="Delete forever"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <span className="ml-1 text-xs">Delete Forever</span>
+                                </Button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              id={`word-details-toggle-${word.id}`}
+                              aria-expanded={isExpanded}
+                              aria-controls={`word-details-${word.id}`}
+                              onClick={() => toggleExpand(word.id)}
+                              className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                                isExpanded
+                                  ? 'bg-accent text-accent-foreground'
+                                  : 'text-muted-foreground hover:text-foreground hover:bg-secondary/60'
+                              }`}
+                            >
+                              <span>Details</span>
+                              <ChevronDown
+                                className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                                  isExpanded ? 'rotate-180' : ''
+                                }`}
+                                aria-hidden="true"
+                              />
+                            </button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+
+                      {isExpanded && (
+                        <TableRow
+                          id={`word-details-${word.id}`}
+                          className="bg-secondary/35 hover:bg-secondary/35"
+                        >
+                          <TableCell colSpan={6} className="px-5 py-4">
+                            <div className="pl-8 pr-1 flex flex-col gap-4">
+                              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                                {/* Left: Full Definition & Notes */}
+                                <div className="space-y-3">
+                                  <div>
+                                    <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+                                      Full Definition
+                                    </span>
+                                    <p className="text-sm text-foreground leading-relaxed break-words select-text">
+                                      {word.meaning}
+                                    </p>
+                                  </div>
+                                  {word.notes?.trim() && (
+                                    <div>
+                                      <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+                                        Notes
+                                      </span>
+                                      <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap break-words select-text">
+                                        {word.notes}
+                                      </p>
+                                    </div>
+                                  )}
+                                </div>
+
+                                {/* Right: Example Sentence & Translation */}
+                                <div className="space-y-3">
+                                  {word.example_sentence?.trim() && (
+                                    <div>
+                                      <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+                                        Example Sentence
+                                      </span>
+                                      <p className="font-serif italic text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words select-text">
+                                        “{word.example_sentence}”
+                                      </p>
+                                    </div>
+                                  )}
+                                  {word.example_translation?.trim() && (
+                                    <div>
+                                      <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+                                        Example Translation
+                                      </span>
+                                      <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap break-words select-text">
+                                        {word.example_translation}
+                                      </p>
+                                    </div>
+                                  )}
+                                  {!hasOptionalDetail && (
+                                    <p className="text-xs text-muted-foreground italic">
+                                      No example sentence or notes added yet.
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* Bottom Bar: Folders & Row Actions */}
+                              <div className="pt-3 border-t border-border/80 flex flex-wrap items-center justify-between gap-3">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {wordFolders.length > 0 && (
+                                    <>
+                                      <span className="text-xs font-medium text-muted-foreground">Folders:</span>
+                                      {wordFolders.map((folder) => (
+                                        <span
+                                          key={folder.id}
+                                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-card border border-border text-xs font-medium text-foreground"
+                                        >
+                                          <FolderIcon className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                                          {folder.name}
+                                        </span>
+                                      ))}
+                                    </>
+                                  )}
+                                </div>
+
+                                {!isTrash && (
+                                  <div className="flex items-center gap-2">
+                                    <Button
+                                      variant="secondary"
+                                      size="sm"
+                                      onClick={() => onEditWord?.(word)}
+                                      className="h-8 px-3 text-xs gap-1.5"
+                                    >
+                                      <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
+                                      <span>Edit</span>
+                                    </Button>
+                                    {!isUngrouped && (
+                                      <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        onClick={() => onRemoveFromFolder?.(word)}
+                                        className="h-8 px-3 text-xs gap-1.5 text-muted-foreground hover:text-recall-hard"
+                                      >
+                                        <FolderMinus className="h-3.5 w-3.5" />
+                                        <span>Remove</span>
+                                      </Button>
+                                    )}
+                                    <Button
+                                      variant="secondary"
+                                      size="sm"
+                                      onClick={() => onDeleteWord?.(word)}
+                                      className="h-8 px-3 text-xs gap-1.5 text-destructive hover:bg-destructive/10 hover:border-destructive/30"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                      <span>Delete</span>
+                                    </Button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </React.Fragment>
                   );
                 })}
               </TableBody>
