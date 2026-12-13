@@ -532,8 +532,11 @@ describe('Sentence Translation Practice', () => {
         })
       );
 
-      expect(html).toContain('Sentence Practice Complete!');
+      expect(html).toContain('Sentence Practice Complete');
+      expect(html).not.toContain('Sentence Practice Complete!');
       expect(html).toContain('No sentence practice cards due in this queue.');
+      expect(html).toContain('Check Again');
+      expect(html).toContain('Word Flashcards');
       expect(html).not.toContain('Check Answer');
     });
 

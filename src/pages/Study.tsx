@@ -1,11 +1,8 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import {
-  CheckCircle2,
   Folder as FolderIcon,
-  RotateCw,
   ArrowLeft,
-  ArrowRight,
   BookOpen,
   ChevronDown,
   Languages,
@@ -40,11 +37,11 @@ import { speakText, stopSpeech } from '../lib/speech';
 import { useToast } from '../context/ToastContext';
 import { useBackButtonHandler } from '../context/BackButtonContext';
 import { Button } from '../components/ui/Button';
-import { Card } from '../components/ui/Card';
 import { Modal } from '../components/ui/Modal';
 import { WordForm } from '../components/words/WordForm';
 import { SentencePracticeView } from '../components/study/SentencePracticeView';
 import { SessionSummary } from '../components/study/SessionSummary';
+import { StudyEmptyState } from '../components/study/StudyEmptyState';
 import { SrsRatingBar } from '../components/study/SrsRatingBar';
 import { StudyUndoBar } from '../components/study/StudyUndoBar';
 import { StudyLeaveSheet } from '../components/study/StudyLeaveSheet';
@@ -575,107 +572,18 @@ export function Study({ folderId }: StudyProps = {}) {
       );
     }
 
-    if (currentMode === 'sentences') {
-      return (
-        <div className="min-h-[100dvh] md:min-h-0 flex flex-col">
-          <MobileExitBar />
-          <div className="flex-1 py-12 sm:py-20 px-4 flex flex-col items-center justify-center text-center max-w-lg mx-auto w-full">
-            <Card className="w-full p-7 sm:p-9 space-y-6">
-              <div className="mx-auto w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center">
-                <CheckCircle2 className="h-6 w-6" />
-              </div>
-
-              <div className="space-y-2">
-                <h2 className="font-serif text-2xl font-medium tracking-tight text-foreground">
-                  Sentence Practice Complete
-                </h2>
-                <p className="text-sm text-muted-foreground leading-relaxed">
-                  {activeFolderId
-                    ? `No sentence items due in "${getActiveFolderName()}" right now.`
-                    : 'All scheduled sentences with examples have been reviewed.'}
-                </p>
-              </div>
-
-              <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-2.5 pt-2">
-                <Button
-                  variant="primary"
-                  className="w-full sm:w-auto min-h-[48px] sm:min-h-0 gap-2"
-                  onClick={() => fetchQueue(true)}
-                >
-                  <RotateCw className="h-4 w-4" />
-                  <span>Practice All Sentences</span>
-                </Button>
-                <Button
-                  variant="outline"
-                  className="w-full sm:w-auto min-h-[48px] sm:min-h-0 gap-2"
-                  onClick={toggleMode}
-                >
-                  <BookOpen className="h-4 w-4" />
-                  <span>Word Flashcards</span>
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 gap-2 text-muted-foreground"
-                  onClick={() => navigate('/')}
-                >
-                  <span>Home</span>
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
-              </div>
-            </Card>
-          </div>
-        </div>
-      );
-    }
-
     return (
       <div className="min-h-[100dvh] md:min-h-0 flex flex-col">
         <MobileExitBar />
-        <div className="flex-1 py-12 sm:py-20 px-4 flex flex-col items-center justify-center text-center max-w-lg mx-auto w-full">
-          <Card className="w-full p-7 sm:p-9 space-y-6">
-            <div className="mx-auto w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center">
-              <CheckCircle2 className="h-6 w-6" />
-            </div>
-
-            <div className="space-y-2">
-              <h2 className="font-serif text-2xl font-medium tracking-tight text-foreground">
-                Queue Complete
-              </h2>
-              <p className="text-sm text-muted-foreground leading-relaxed">
-                {activeFolderId
-                  ? `No more words due in "${getActiveFolderName()}" right now.`
-                  : 'All scheduled reviews for today are finished.'}
-              </p>
-            </div>
-
-            <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-2.5 pt-2">
-              <Button
-                variant="primary"
-                className="w-full sm:w-auto min-h-[48px] sm:min-h-0 gap-2"
-                onClick={() => fetchQueue(true)}
-              >
-                <RotateCw className="h-4 w-4" />
-                <span>Practice All Words</span>
-              </Button>
-              <Button
-                variant="secondary"
-                className="w-full sm:w-auto min-h-[48px] sm:min-h-0 gap-2"
-                onClick={() => navigate('/')}
-              >
-                <span>Home</span>
-                <ArrowRight className="h-4 w-4" />
-              </Button>
-              <Button
-                variant="ghost"
-                className="w-full sm:w-auto min-h-[44px] sm:min-h-0 gap-2 text-muted-foreground"
-                onClick={() => navigate('/words')}
-              >
-                <BookOpen className="h-4 w-4" />
-                <span>Browse Words</span>
-              </Button>
-            </div>
-          </Card>
-        </div>
+        <StudyEmptyState
+          mode={currentMode}
+          folderName={activeFolderId ? getActiveFolderName() : undefined}
+          isFolderFiltered={Boolean(activeFolderId)}
+          onPracticeAll={() => fetchQueue(true)}
+          onToggleMode={toggleMode}
+          onNavigateWords={() => navigate('/words')}
+          onNavigateHome={() => navigate('/')}
+        />
       </div>
     );
   }

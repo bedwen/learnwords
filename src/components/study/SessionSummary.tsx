@@ -1,20 +1,26 @@
+import { useState } from 'react';
 import {
   CheckCircle2,
   BookOpen,
   RotateCw,
   Languages,
-  ArrowRight,
+  Home,
   Target,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { ReviewRating, StudyMode, SessionReviewItem, WordWithState } from '../../types';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
+
+export const VISIBLE_MISSED_WORDS_LIMIT = 5;
 
 export interface SessionSummaryProps {
   reviews: SessionReviewItem[];
   mode: StudyMode;
   folderName: string;
   missedWords?: WordWithState[];
+  defaultExpandMissed?: boolean;
   onDrillMissed?: (words: WordWithState[]) => void;
   onPracticeAll: () => void;
   onToggleMode: () => void;
@@ -57,11 +63,122 @@ export function calculateSessionMetrics(
   };
 }
 
+function getMissedWordRating(
+  wordId: string,
+  reviews: SessionReviewItem[]
+): 'again' | 'hard' | null {
+  const missedReview = reviews.find(
+    (r) => r.wordId === wordId && (r.rating === 'again' || r.rating === 'hard')
+  );
+  if (missedReview && (missedReview.rating === 'again' || missedReview.rating === 'hard')) {
+    return missedReview.rating;
+  }
+  return null;
+}
+
+interface MissedWordsSectionProps {
+  missedWords: WordWithState[];
+  reviews: SessionReviewItem[];
+  defaultExpanded?: boolean;
+}
+
+function MissedWordsSection({
+  missedWords,
+  reviews,
+  defaultExpanded = false,
+}: MissedWordsSectionProps) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
+
+  if (missedWords.length === 0) {
+    return null;
+  }
+
+  const hasOverflow = missedWords.length > VISIBLE_MISSED_WORDS_LIMIT;
+  const visibleWords = expanded
+    ? missedWords
+    : missedWords.slice(0, VISIBLE_MISSED_WORDS_LIMIT);
+  const hiddenCount = missedWords.length - VISIBLE_MISSED_WORDS_LIMIT;
+
+  return (
+    <div className="text-left" data-testid="words-to-review-section">
+      <h3 className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground mb-2.5">
+        Words to review
+      </h3>
+
+      <ul className="rounded-xl border border-border bg-secondary/40 divide-y divide-border overflow-hidden">
+        {visibleWords.map((word) => {
+          const rating = getMissedWordRating(word.id, reviews);
+          const metaParts = [word.part_of_speech, word.level].filter(Boolean);
+
+          return (
+            <li
+              key={word.id}
+              data-testid={`missed-word-item-${word.id}`}
+              className="px-4 py-3 flex items-center justify-between gap-4"
+            >
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <span className="font-serif font-medium text-base text-foreground select-text">
+                    {word.word}
+                  </span>
+                  {metaParts.length > 0 && (
+                    <span className="text-xs italic text-muted-foreground">
+                      {metaParts.join(' · ')}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed select-text">
+                  {word.meaning}
+                </p>
+              </div>
+              {rating && (
+                <span
+                  data-testid={`missed-word-rating-${word.id}`}
+                  className={`text-xs font-medium shrink-0 ${
+                    rating === 'again' ? 'text-recall-again' : 'text-recall-hard'
+                  }`}
+                >
+                  {rating === 'again' ? 'Again' : 'Hard'}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      {hasOverflow && (
+        <div className="mt-2 text-center">
+          <button
+            type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            aria-expanded={expanded}
+            data-testid="btn-toggle-missed-words"
+            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer touch-manipulation"
+          >
+            {expanded ? (
+              <>
+                <span>Show fewer</span>
+                <ChevronUp className="h-3.5 w-3.5" />
+              </>
+            ) : (
+              <>
+                <span>Show {hiddenCount} more</span>
+                <ChevronDown className="h-3.5 w-3.5" />
+              </>
+            )}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function SessionSummary({
   reviews,
   mode,
   folderName,
   missedWords,
+  defaultExpandMissed = false,
   onDrillMissed,
   onPracticeAll,
   onToggleMode,
@@ -74,7 +191,6 @@ export function SessionSummary({
     hardCount,
     goodCount,
     easyCount,
-    correctCount,
     needsReviewCount,
     accuracy,
   } = calculateSessionMetrics(reviews);
@@ -83,156 +199,224 @@ export function SessionSummary({
   const showDrillMissed =
     needsReviewCount > 0 && missedList.length > 0 && typeof onDrillMissed === 'function';
 
-  const actionButtons = [
-    ...(showDrillMissed
-      ? [
-          <Button
-            key="drill-missed"
-            variant="primary"
-            className="w-full sm:w-auto min-h-[48px] sm:min-h-0 gap-2"
-            onClick={() => onDrillMissed?.(missedList)}
-            data-testid="btn-drill-missed"
-          >
-            <Target className="h-4 w-4" />
-            <span>Drill Missed ({missedList.length})</span>
-          </Button>,
-        ]
-      : []),
-    <Button
-      key="practice-all"
-      variant={showDrillMissed ? 'outline' : 'primary'}
-      className="w-full sm:w-auto min-h-[48px] sm:min-h-0 gap-2"
-      onClick={onPracticeAll}
-    >
-      <RotateCw className="h-4 w-4" />
-      <span>
-        {mode === 'sentences' ? 'Practice All Sentences' : 'Practice All Words'}
-      </span>
-    </Button>,
-    <Button
-      key="toggle-mode"
-      variant="outline"
-      className="w-full sm:w-auto min-h-[48px] sm:min-h-0 gap-2"
-      onClick={onToggleMode}
-    >
-      {mode === 'sentences' ? (
-        <>
-          <BookOpen className="h-4 w-4" />
-          <span>Switch to Word Flashcards</span>
-        </>
-      ) : (
-        <>
-          <Languages className="h-4 w-4" />
-          <span>Switch to Sentence Practice</span>
-        </>
-      )}
-    </Button>,
-    <Button
-      key="navigate-home"
-      variant="ghost"
-      className="w-full sm:w-auto min-h-[44px] sm:min-h-0 gap-2 text-muted-foreground"
-      onClick={onNavigateHome}
-    >
-      <span>Home</span>
-      <ArrowRight className="h-4 w-4" />
-    </Button>,
-    <Button
-      key="navigate-words"
-      variant="ghost"
-      className="w-full sm:w-auto min-h-[44px] sm:min-h-0 gap-2 text-muted-foreground"
-      onClick={onNavigateWords}
-    >
-      <BookOpen className="h-4 w-4" />
-      <span>Browse Words</span>
-    </Button>,
+  const isSentences = mode === 'sentences';
+  const practiceAllLabel = isSentences ? 'Practice All Sentences' : 'Practice All Words';
+  const switchModeLabel = isSentences ? 'Word Flashcards' : 'Sentence Practice';
+
+  const ratingSegments = [
+    { key: 'again', label: 'Again', count: againCount, bgClass: 'bg-recall-again' },
+    { key: 'hard', label: 'Hard', count: hardCount, bgClass: 'bg-recall-hard' },
+    { key: 'good', label: 'Good', count: goodCount, bgClass: 'bg-recall-good' },
+    { key: 'easy', label: 'Easy', count: easyCount, bgClass: 'bg-recall-easy' },
   ];
 
+  const barAriaLabel = `Rating distribution: Again ${againCount}, Hard ${hardCount}, Good ${goodCount}, Easy ${easyCount}`;
+
   return (
-    <div className="py-10 sm:py-16 flex flex-col items-center justify-center text-center max-w-xl mx-auto w-full px-4">
-      <Card className="w-full border-border p-6 sm:p-8 space-y-6 rounded-2xl bg-card">
+    <div className="py-10 sm:py-16 flex flex-col items-center justify-center text-center max-w-[540px] mx-auto w-full px-4">
+      <Card className="w-full border-border px-6 py-8 sm:px-8 sm:py-9 space-y-6 rounded-2xl bg-card">
         {/* Header */}
         <div className="space-y-3">
           <div className="mx-auto w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center">
             <CheckCircle2 className="h-6 w-6" />
           </div>
           <div className="space-y-1">
-            <h2 className="font-serif text-2xl sm:text-3xl font-medium tracking-tight text-foreground">
-              Session Complete!
+            <h2 className="font-serif text-2xl sm:text-[28px] leading-tight font-medium tracking-tight text-foreground">
+              Session Complete
             </h2>
             <p className="text-sm text-muted-foreground">
-              {mode === 'sentences' ? 'Sentence Practice' : 'Word Flashcards'} ·{' '}
+              {isSentences ? 'Sentence Practice' : 'Word Flashcards'} ·{' '}
               <span className="font-medium text-foreground">{folderName}</span>
             </p>
           </div>
         </div>
 
-        {/* Calm Editorial Metrics Ledger */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-4 border-y border-border">
-          <div className="flex flex-col items-center justify-center space-y-1">
-            <span className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium">
-              Reviewed
-            </span>
-            <span className="text-2xl font-semibold text-foreground tabular-nums" data-testid="metric-total">
-              {total}
-            </span>
+        {/* Unified Metrics & Segmented Rating Bar */}
+        <div className="py-5 border-y border-border">
+          <div className="grid grid-cols-3 gap-4 text-center">
+            <div className="flex flex-col items-center justify-center">
+              <span className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium">
+                Reviewed
+              </span>
+              <span
+                className="mt-1 text-2xl font-semibold text-foreground tabular-nums"
+                data-testid="metric-total"
+              >
+                {total}
+              </span>
+            </div>
+
+            <div className="flex flex-col items-center justify-center">
+              <span className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium">
+                Accuracy
+              </span>
+              <span
+                className="mt-1 text-2xl font-semibold text-foreground tabular-nums"
+                data-testid="metric-accuracy"
+              >
+                {accuracy}%
+              </span>
+            </div>
+
+            <div className="flex flex-col items-center justify-center">
+              <span className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium">
+                Needs Review
+              </span>
+              <span
+                className={`mt-1 text-2xl font-semibold tabular-nums ${
+                  needsReviewCount > 0 ? 'text-recall-again' : 'text-foreground'
+                }`}
+                data-testid="metric-needs-review"
+              >
+                {needsReviewCount}
+              </span>
+            </div>
           </div>
 
-          <div className="flex flex-col items-center justify-center space-y-1">
-            <span className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium">
-              Accuracy
-            </span>
-            <span className="text-2xl font-semibold text-foreground tabular-nums" data-testid="metric-accuracy">
-              {accuracy}%
-            </span>
-          </div>
+          <div className="mt-5">
+            <div
+              role="img"
+              aria-label={barAriaLabel}
+              data-testid="rating-distribution-bar"
+              className="h-2 w-full rounded-full overflow-hidden flex bg-secondary"
+            >
+              {total > 0 &&
+                ratingSegments.map((seg) =>
+                  seg.count > 0 ? (
+                    <div
+                      key={seg.key}
+                      className={seg.bgClass}
+                      style={{ width: `${(seg.count / total) * 100}%` }}
+                      title={`${seg.label}: ${seg.count}`}
+                    />
+                  ) : null
+                )}
+            </div>
 
-          <div className="flex flex-col items-center justify-center space-y-1">
-            <span className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium">
-              Retained
-            </span>
-            <span className="text-2xl font-semibold text-recall-good tabular-nums" data-testid="metric-retained">
-              {correctCount}
-            </span>
-          </div>
-
-          <div className="flex flex-col items-center justify-center space-y-1">
-            <span className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium">
-              Needs Review
-            </span>
-            <span className="text-2xl font-semibold text-recall-again tabular-nums" data-testid="metric-needs-review">
-              {needsReviewCount}
-            </span>
+            <p className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs tabular-nums">
+              <span className="text-recall-again">
+                Again <span data-testid="count-again">{againCount}</span>
+              </span>
+              <span aria-hidden="true" className="text-border">
+                ·
+              </span>
+              <span className="text-recall-hard">
+                Hard <span data-testid="count-hard">{hardCount}</span>
+              </span>
+              <span aria-hidden="true" className="text-border">
+                ·
+              </span>
+              <span className="text-recall-good">
+                Good <span data-testid="count-good">{goodCount}</span>
+              </span>
+              <span aria-hidden="true" className="text-border">
+                ·
+              </span>
+              <span className="text-recall-easy">
+                Easy <span data-testid="count-easy">{easyCount}</span>
+              </span>
+            </p>
           </div>
         </div>
 
-        {/* Rating Distribution */}
-        <div className="space-y-2.5 text-left">
-          <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider block text-center">
-            Rating Distribution
-          </span>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <div className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold bg-recall-again/10 text-recall-again border border-recall-again/20 tabular-nums">
-              <span>Again</span>
-              <span data-testid="count-again">{againCount}</span>
-            </div>
-            <div className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold bg-recall-hard/10 text-recall-hard border border-recall-hard/20 tabular-nums">
-              <span>Hard</span>
-              <span data-testid="count-hard">{hardCount}</span>
-            </div>
-            <div className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold bg-recall-good/10 text-recall-good border border-recall-good/20 tabular-nums">
-              <span>Good</span>
-              <span data-testid="count-good">{goodCount}</span>
-            </div>
-            <div className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold bg-recall-easy/10 text-recall-easy border border-recall-easy/20 tabular-nums">
-              <span>Easy</span>
-              <span data-testid="count-easy">{easyCount}</span>
-            </div>
-          </div>
-        </div>
+        {/* Inline Missed Words Reflection */}
+        {missedList.length > 0 && (
+          <MissedWordsSection
+            missedWords={missedList}
+            reviews={reviews}
+            defaultExpanded={defaultExpandMissed}
+          />
+        )}
 
-        {/* Action Buttons */}
-        <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-2.5 pt-2">
-          {actionButtons}
+        {/* Two-Tier Footer Actions */}
+        <div className="pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {showDrillMissed ? (
+              <>
+                <Button
+                  variant="primary"
+                  className="w-full min-h-[48px] sm:min-h-[42px] gap-2"
+                  onClick={() => onDrillMissed?.(missedList)}
+                  data-testid="btn-drill-missed"
+                >
+                  <Target className="h-4 w-4 shrink-0" />
+                  <span>Drill Missed ({missedList.length})</span>
+                </Button>
+                <Button
+                  variant="secondary"
+                  className="w-full min-h-[48px] sm:min-h-[42px] gap-2"
+                  onClick={onPracticeAll}
+                  data-testid="btn-practice-all"
+                >
+                  <RotateCw className="h-4 w-4 shrink-0" />
+                  <span>{practiceAllLabel}</span>
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  variant="primary"
+                  className="w-full min-h-[48px] sm:min-h-[42px] gap-2"
+                  onClick={onPracticeAll}
+                  data-testid="btn-practice-all"
+                >
+                  <RotateCw className="h-4 w-4 shrink-0" />
+                  <span>{practiceAllLabel}</span>
+                </Button>
+                <Button
+                  variant="secondary"
+                  className="w-full min-h-[48px] sm:min-h-[42px] gap-2"
+                  onClick={onToggleMode}
+                  data-testid="btn-toggle-mode"
+                >
+                  {isSentences ? (
+                    <BookOpen className="h-4 w-4 shrink-0" />
+                  ) : (
+                    <Languages className="h-4 w-4 shrink-0" />
+                  )}
+                  <span>{switchModeLabel}</span>
+                </Button>
+              </>
+            )}
+          </div>
+
+          <div className="my-5 border-t border-border" />
+
+          <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs font-medium text-muted-foreground">
+            {showDrillMissed && (
+              <button
+                type="button"
+                onClick={onToggleMode}
+                data-testid="btn-toggle-mode"
+                className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-2 py-1 rounded-lg hover:text-foreground transition-colors cursor-pointer touch-manipulation"
+              >
+                {isSentences ? (
+                  <BookOpen className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <Languages className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span>{switchModeLabel}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onNavigateWords}
+              data-testid="btn-navigate-words"
+              className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-2 py-1 rounded-lg hover:text-foreground transition-colors cursor-pointer touch-manipulation"
+            >
+              <BookOpen className="h-3.5 w-3.5 shrink-0" />
+              <span>Browse Words</span>
+            </button>
+            <button
+              type="button"
+              onClick={onNavigateHome}
+              data-testid="btn-navigate-home"
+              className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-2 py-1 rounded-lg hover:text-foreground transition-colors cursor-pointer touch-manipulation"
+            >
+              <Home className="h-3.5 w-3.5 shrink-0" />
+              <span>Home</span>
+            </button>
+          </div>
         </div>
       </Card>
     </div>

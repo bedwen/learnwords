@@ -1,10 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   ArrowRight,
-  CheckCircle2,
   Check,
-  RotateCw,
-  BookOpen,
   Lightbulb,
   Volume2,
 } from 'lucide-react';
@@ -21,6 +18,7 @@ import { buildSentenceHints, getNextHintButtonLabel } from '../../learning/sente
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { SrsRatingBar } from './SrsRatingBar';
+import { StudyEmptyState } from './StudyEmptyState';
 
 const DIRECTION_STORAGE_KEY = 'learnwords_sentence_direction';
 
@@ -318,41 +316,13 @@ export function SentencePracticeView({
 
   if (queue.length === 0) {
     return (
-      <div className="py-12 sm:py-20 flex flex-col items-center justify-center text-center max-w-lg mx-auto w-full">
-        <Card className="w-full p-7 sm:p-8 space-y-6">
-          <div className="mx-auto w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center">
-            <CheckCircle2 className="h-6 w-6" />
-          </div>
-
-          <div className="space-y-2">
-            <h2 className="font-serif text-2xl font-medium tracking-tight text-foreground">
-              Sentence Practice Complete!
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              No sentence practice cards due in this queue. Words require both an example sentence and translation.
-            </p>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-            <Button
-              variant="primary"
-              className="w-full sm:w-auto min-h-[48px] sm:min-h-0 gap-2"
-              onClick={onSwitchToFlashcards}
-            >
-              <BookOpen className="h-4 w-4" />
-              <span>Word Flashcards</span>
-            </Button>
-            <Button
-              variant="outline"
-              className="w-full sm:w-auto min-h-[48px] sm:min-h-0 gap-2"
-              onClick={onRefreshQueue}
-            >
-              <RotateCw className="h-4 w-4" />
-              <span>Check Again</span>
-            </Button>
-          </div>
-        </Card>
-      </div>
+      <StudyEmptyState
+        mode="sentences"
+        description="No sentence practice cards due in this queue. Words require both an example sentence and translation."
+        onPracticeAll={onRefreshQueue}
+        practiceAllLabel="Check Again"
+        onToggleMode={onSwitchToFlashcards}
+      />
     );
   }
 
