@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
+import { useModalDismiss } from '../ui/Modal';
 import { Folder } from '../../types';
 
 const PRESET_COLORS = [
@@ -16,18 +17,51 @@ const PRESET_COLORS = [
   '#f472b6', // pink
 ];
 
+export interface FolderFormSnapshot {
+  name: string;
+  color: string;
+}
+
+export function buildFolderFormBaseline(initialData?: Folder): FolderFormSnapshot {
+  return {
+    name: initialData?.name || '',
+    color: initialData?.color || PRESET_COLORS[0],
+  };
+}
+
+export function isFolderFormDirty(
+  current: FolderFormSnapshot,
+  baseline: FolderFormSnapshot
+): boolean {
+  return (
+    current.name !== baseline.name ||
+    current.color.toLowerCase() !== baseline.color.toLowerCase()
+  );
+}
+
 interface FolderFormProps {
   initialData?: Folder;
   onSubmit: (data: { name: string; color: string }) => Promise<void>;
   onCancel: () => void;
+  onDirtyChange?: (isDirty: boolean) => void;
 }
 
-export function FolderForm({ initialData, onSubmit, onCancel }: FolderFormProps) {
+export function FolderForm({ initialData, onSubmit, onCancel, onDirtyChange }: FolderFormProps) {
+  const modalDismiss = useModalDismiss();
+  const [baseline, setBaseline] = useState<FolderFormSnapshot>(() =>
+    buildFolderFormBaseline(initialData)
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [name, setName] = useState(initialData?.name || '');
-  const [color, setColor] = useState(initialData?.color || PRESET_COLORS[0]);
+  const [name, setName] = useState(baseline.name);
+  const [color, setColor] = useState(baseline.color);
   const [showCustom, setShowCustom] = useState(false);
+
+  const dirty = isFolderFormDirty({ name, color }, baseline);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,10 +72,21 @@ export function FolderForm({ initialData, onSubmit, onCancel }: FolderFormProps)
     setError(null);
     setLoading(true);
     try {
-      await onSubmit({ name: name.trim(), color });
+      const trimmedName = name.trim();
+      await onSubmit({ name: trimmedName, color });
+      setBaseline({ name: trimmedName, color });
+      onDirtyChange?.(false);
     } catch (err: any) {
       setError(err.message || 'An error occurred');
       setLoading(false);
+    }
+  };
+
+  const handleCancelClick = () => {
+    if (modalDismiss.requestDismiss) {
+      modalDismiss.requestDismiss();
+    } else {
+      onCancel();
     }
   };
 
@@ -99,14 +144,19 @@ export function FolderForm({ initialData, onSubmit, onCancel }: FolderFormProps)
         )}
       </div>
 
-      <div className="flex justify-end gap-3 mt-2 pt-4 border-t border-border">
-        <Button type="button" variant="secondary" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={loading}>
-          {loading ? 'Saving...' : initialData ? 'Save Changes' : 'Create Folder'}
-        </Button>
-      </div>
+      {!modalDismiss.isDiscardConfirmVisible && (
+        <div
+          data-testid="folder-form-footer"
+          className="flex justify-end gap-3 mt-2 pt-4 border-t border-border"
+        >
+          <Button type="button" variant="secondary" onClick={handleCancelClick}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={loading}>
+            {loading ? 'Saving...' : initialData ? 'Save Changes' : 'Create Folder'}
+          </Button>
+        </div>
+      )}
     </form>
   );
 }
