@@ -241,23 +241,34 @@ describe('fileDownload utility', () => {
       });
     });
 
-    it('passes multi-byte UTF-8 content and special characters intact to native plugin', async () => {
+    it.each([
+      { language: 'Turkish', content: '{"word":"üniversite — 🌟"}' },
+      { language: 'German', content: '{"word":"Straße, Grüße — 🌟"}' },
+      { language: 'Greek', content: '{"word":"Καλημέρα — 🌟"}' },
+      { language: 'Russian', content: '{"word":"Привет — 🌟"}' },
+      { language: 'Chinese', content: '{"word":"你好 — 🌟"}' },
+      { language: 'Japanese', content: '{"word":"こんにちは — 🌟"}' },
+      { language: 'Korean', content: '{"word":"안녕하세요 — 🌟"}' },
+      { language: 'Arabic', content: '{"word":"مرحبا — 🌟"}' },
+      { language: 'Hebrew', content: '{"word":"שלום — 🌟"}' },
+      { language: 'Hindi', content: '{"word":"नमस्ते — 🌟"}' },
+      { language: 'Thai', content: '{"word":"สวัสดี — 🌟"}' },
+    ])('passes $language UTF-8 content intact to native plugin', async ({ content }) => {
       mockSaveFile.mockResolvedValueOnce({
         saved: true,
         cancelled: false,
         uri: 'content://export/utf8',
       });
 
-      const utf8Content = '{"word":"üniversite — 🌟"}';
       const result = await downloadFile({
-        content: utf8Content,
+        content,
         filename: 'backup.json',
         mimeType: 'application/json',
       });
 
       expect(mockSaveFile).toHaveBeenCalledWith({
         filename: 'backup.json',
-        content: utf8Content,
+        content,
         mimeType: 'application/json',
       });
       expect(result.saved).toBe(true);
