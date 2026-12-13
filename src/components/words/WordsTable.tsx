@@ -36,6 +36,7 @@ interface WordsTableProps {
   onDeleteWord?: (word: WordWithState) => void;
   onRestoreWord?: (word: WordWithState) => void;
   onPermanentDeleteWord?: (word: WordWithState) => void;
+  initialExpandedWordIds?: Iterable<string>;
 }
 
 const checkboxClass =
@@ -62,9 +63,12 @@ export function WordsTable({
   onDeleteWord,
   onRestoreWord,
   onPermanentDeleteWord,
+  initialExpandedWordIds,
 }: WordsTableProps) {
   const headerCheckboxRef = useRef<HTMLInputElement>(null);
-  const [expandedWordIds, setExpandedWordIds] = useState<Set<string>>(new Set());
+  const [expandedWordIds, setExpandedWordIds] = useState<Set<string>>(
+    () => new Set(initialExpandedWordIds)
+  );
   const allSelected = words.length > 0 && words.every((w) => selectedWordIds.has(w.id));
   const someSelected = words.some((w) => selectedWordIds.has(w.id));
   const folderById = new Map(folders.map((folder) => [folder.id, folder]));
@@ -422,137 +426,248 @@ export function WordsTable({
             </div>
             {words.map((word) => {
               const isSelected = selectedWordIds.has(word.id);
+              const isExpanded = expandedWordIds.has(word.id);
               const statusLabel = getStatusLabel(word.learning_state.mastery);
               const sentenceReady = isSentencePracticeReady(word);
+              const wordFolders = (word.folderIds ?? [])
+                .map((id) => folderById.get(id))
+                .filter((folder): folder is Folder => Boolean(folder));
+              const hasOptionalDetail = Boolean(
+                word.example_sentence?.trim() ||
+                word.example_translation?.trim() ||
+                word.notes?.trim()
+              );
 
               return (
                 <div
                   key={word.id}
-                  className={`p-4 space-y-2 transition-colors ${
+                  className={`transition-colors ${
                     isSelected ? 'bg-secondary/60' : ''
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-start gap-1 min-w-0">
-                      <label
-                        htmlFor={`mobile-word-select-${word.id}`}
-                        className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] -ml-3 -mt-2 shrink-0 cursor-pointer touch-manipulation"
-                      >
-                        <input
-                          id={`mobile-word-select-${word.id}`}
-                          type="checkbox"
-                          className={checkboxClass}
-                          checked={isSelected}
-                          onChange={() => onToggleSelect(word.id)}
-                          aria-label={`Select ${word.word}`}
-                        />
-                      </label>
-                      <div className="flex items-baseline gap-1.5 flex-wrap min-w-0 pt-0.5">
-                        <span className="font-serif font-medium text-lg text-foreground break-words leading-snug select-text">
-                          {word.word}
-                        </span>
-                        {word.part_of_speech && (
-                          <span className="font-serif text-xs text-muted-foreground italic">
-                            {word.part_of_speech}
+                  <div className="p-4 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-1 min-w-0">
+                        <label
+                          htmlFor={`mobile-word-select-${word.id}`}
+                          className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] -ml-3 -mt-2 shrink-0 cursor-pointer touch-manipulation"
+                        >
+                          <input
+                            id={`mobile-word-select-${word.id}`}
+                            type="checkbox"
+                            className={checkboxClass}
+                            checked={isSelected}
+                            onChange={() => onToggleSelect(word.id)}
+                            aria-label={`Select ${word.word}`}
+                          />
+                        </label>
+                        <div className="flex items-baseline gap-1.5 flex-wrap min-w-0 pt-0.5">
+                          <span className="font-serif font-medium text-lg text-foreground break-words leading-snug select-text">
+                            {word.word}
                           </span>
+                          {word.part_of_speech && (
+                            <span className="font-serif text-xs text-muted-foreground italic">
+                              {word.part_of_speech}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0 pt-1">
+                        <Badge variant={word.level} className="font-semibold text-[11px] px-2 py-0">
+                          {word.level}
+                        </Badge>
+                        {isTrash ? (
+                          <span className="text-[11px] text-muted-foreground tabular-nums">
+                            {word.deleted_at ? new Date(word.deleted_at).toLocaleDateString() : 'Deleted'}
+                          </span>
+                        ) : (
+                          <Badge variant={statusLabel as any} className="text-[11px] px-2 py-0">
+                            {statusLabel}
+                          </Badge>
                         )}
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0 pt-1">
-                      <Badge variant={word.level} className="font-semibold text-[11px] px-2 py-0">
-                        {word.level}
-                      </Badge>
-                      {isTrash ? (
-                        <span className="text-[11px] text-muted-foreground tabular-nums">
-                          {word.deleted_at ? new Date(word.deleted_at).toLocaleDateString() : 'Deleted'}
+
+                    <p
+                      className="text-sm text-foreground/85 leading-relaxed pl-9 line-clamp-2 break-words select-text"
+                      title={word.meaning}
+                    >
+                      {word.meaning}
+                    </p>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pl-9 pt-0.5">
+                      {sentenceReady ? (
+                        <span
+                          className="inline-flex items-center gap-1 text-[11px] text-primary/80 dark:text-primary/85"
+                          title="Ready for Sentence Practice"
+                        >
+                          <MessageSquareText className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          <span>Sentence ready</span>
                         </span>
                       ) : (
-                        <Badge variant={statusLabel as any} className="text-[11px] px-2 py-0">
-                          {statusLabel}
-                        </Badge>
+                        <span aria-hidden="true" />
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-end gap-1 ml-auto">
+                        {isTrash && (
+                          <>
+                            <Button
+                              id={`mobile-restore-word-${word.id}`}
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => onRestoreWord?.(word)}
+                              className="min-h-[44px] px-2.5 text-muted-foreground hover:text-primary touch-manipulation"
+                              title="Restore word"
+                            >
+                              <RotateCcw className="h-4 w-4" />
+                              <span className="ml-1.5 text-xs font-medium">Restore</span>
+                            </Button>
+                            <Button
+                              id={`mobile-permanent-delete-word-${word.id}`}
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => onPermanentDeleteWord?.(word)}
+                              className="min-h-[44px] px-2.5 text-muted-foreground hover:text-destructive touch-manipulation"
+                              title="Delete forever"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                              <span className="ml-1.5 text-xs font-medium">Delete Forever</span>
+                            </Button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          id={`mobile-word-details-toggle-${word.id}`}
+                          aria-expanded={isExpanded}
+                          aria-controls={`mobile-word-details-${word.id}`}
+                          onClick={() => toggleExpand(word.id)}
+                          className={`inline-flex items-center gap-1 min-h-[44px] px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer touch-manipulation ${
+                            isExpanded
+                              ? 'bg-accent text-accent-foreground'
+                              : 'text-muted-foreground hover:text-foreground hover:bg-secondary/60'
+                          }`}
+                        >
+                          <span>Details</span>
+                          <ChevronDown
+                            className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                              isExpanded ? 'rotate-180' : ''
+                            }`}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {isExpanded && (
+                    <div
+                      id={`mobile-word-details-${word.id}`}
+                      className="bg-secondary/35 border-t border-border/80 px-4 py-3.5 space-y-3"
+                    >
+                      <div>
+                        <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+                          Full Definition
+                        </span>
+                        <p className="text-sm text-foreground leading-relaxed break-words select-text">
+                          {word.meaning}
+                        </p>
+                      </div>
+
+                      {word.example_sentence?.trim() && (
+                        <div>
+                          <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+                            Example Sentence
+                          </span>
+                          <p className="font-serif italic text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words select-text">
+                            “{word.example_sentence}”
+                          </p>
+                        </div>
+                      )}
+
+                      {word.example_translation?.trim() && (
+                        <div>
+                          <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+                            Example Translation
+                          </span>
+                          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap break-words select-text">
+                            {word.example_translation}
+                          </p>
+                        </div>
+                      )}
+
+                      {word.notes?.trim() && (
+                        <div>
+                          <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+                            Notes
+                          </span>
+                          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap break-words select-text">
+                            {word.notes}
+                          </p>
+                        </div>
+                      )}
+
+                      {!hasOptionalDetail && (
+                        <p className="text-xs text-muted-foreground italic">
+                          No example sentence or notes added yet.
+                        </p>
+                      )}
+
+                      {(wordFolders.length > 0 || !isTrash) && (
+                        <div className="pt-3 border-t border-border/80 flex flex-wrap items-center justify-between gap-2.5">
+                          {wordFolders.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5" aria-label="Folders">
+                              {wordFolders.map((folder) => (
+                                <span
+                                  key={folder.id}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-card border border-border text-xs font-medium text-foreground"
+                                >
+                                  <FolderIcon className="h-3.5 w-3.5 text-muted-foreground shrink-0" aria-hidden="true" />
+                                  <span>{folder.name}</span>
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          {!isTrash && (
+                            <div className="flex flex-wrap items-center gap-2 ml-auto">
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => onEditWord?.(word)}
+                                className="min-h-[44px] px-3 text-xs gap-1.5 touch-manipulation"
+                                title="Edit word"
+                              >
+                                <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
+                                <span>Edit</span>
+                              </Button>
+                              {!isUngrouped && (
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  onClick={() => onRemoveFromFolder?.(word)}
+                                  className="min-h-[44px] px-3 text-xs gap-1.5 text-muted-foreground hover:text-recall-hard touch-manipulation"
+                                  title="Remove from folder"
+                                >
+                                  <FolderMinus className="h-3.5 w-3.5" />
+                                  <span>Remove</span>
+                                </Button>
+                              )}
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => onDeleteWord?.(word)}
+                                className="min-h-[44px] px-3 text-xs gap-1.5 text-destructive hover:bg-destructive/10 hover:border-destructive/30 touch-manipulation"
+                                title="Delete word"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>Delete</span>
+                              </Button>
+                            </div>
+                          )}
+                        </div>
                       )}
                     </div>
-                  </div>
-
-                  <p className="text-sm text-foreground/85 leading-relaxed pl-9 break-words select-text">
-                    {word.meaning}
-                  </p>
-
-                  {sentenceReady && (
-                    <div className="pl-9">
-                      <span
-                        className="inline-flex items-center gap-1 text-[11px] text-primary/80 dark:text-primary/85"
-                        title="Ready for Sentence Practice"
-                      >
-                        <MessageSquareText className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        <span>Sentence ready</span>
-                      </span>
-                    </div>
                   )}
-
-                  <div className="flex items-center justify-end gap-1 pt-1.5 border-t border-border/50 pl-9">
-                    {isTrash ? (
-                      <>
-                        <Button
-                          id={`mobile-restore-word-${word.id}`}
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => onRestoreWord?.(word)}
-                          className="min-h-[44px] px-3 text-muted-foreground hover:text-primary touch-manipulation"
-                          title="Restore word"
-                        >
-                          <RotateCcw className="h-4 w-4" />
-                          <span className="ml-1.5 text-xs font-medium">Restore</span>
-                        </Button>
-                        <Button
-                          id={`mobile-permanent-delete-word-${word.id}`}
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => onPermanentDeleteWord?.(word)}
-                          className="min-h-[44px] px-3 text-muted-foreground hover:text-destructive touch-manipulation"
-                          title="Delete forever"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                          <span className="ml-1.5 text-xs font-medium">Delete Forever</span>
-                        </Button>
-                      </>
-                    ) : (
-                      <>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => onEditWord?.(word)}
-                          className="min-h-[44px] px-3 text-muted-foreground hover:text-foreground touch-manipulation"
-                          title="Edit word"
-                        >
-                          <Pencil className="h-4 w-4" />
-                          <span className="ml-1.5 text-xs font-medium">Edit</span>
-                        </Button>
-                        {!isUngrouped && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => onRemoveFromFolder?.(word)}
-                            className="min-h-[44px] px-3 text-muted-foreground hover:text-recall-hard touch-manipulation"
-                            title="Remove from folder"
-                          >
-                            <FolderMinus className="h-4 w-4" />
-                            <span className="ml-1.5 text-xs font-medium">Remove</span>
-                          </Button>
-                        )}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => onDeleteWord?.(word)}
-                          className="min-h-[44px] px-3 text-muted-foreground hover:text-destructive touch-manipulation"
-                          title="Delete word"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                          <span className="ml-1.5 text-xs font-medium">Delete</span>
-                        </Button>
-                      </>
-                    )}
-                  </div>
                 </div>
               );
             })}

@@ -236,11 +236,136 @@ describe('WordsTable Sentence Practice readiness, two-line meaning clamp, disclo
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('aria-controls="word-details-w-ready"');
 
+    // Mobile card disclosure controls and two-line meaning clamp
+    expect(html).toContain('id="mobile-word-details-toggle-w-ready"');
+    expect(html).toContain('aria-controls="mobile-word-details-w-ready"');
+    expect(html).toContain('id="mobile-word-details-toggle-w-incomplete"');
+    expect(html).toContain('aria-controls="mobile-word-details-w-incomplete"');
+    expect(html).not.toContain('id="mobile-word-details-w-ready"');
+
+    // Collapsed non-trash cards hide permanent Edit, Remove, and Delete buttons
+    expect(html).not.toContain('>Edit<');
+    expect(html).not.toContain('>Remove<');
+    expect(html).not.toContain('>Delete<');
+
     // Mobile select-all and row checkboxes are wrapped in min-w-[44px] min-h-[44px] labels
     expect(html).toContain('for="mobile-words-select-all"');
     expect(html).toContain('for="mobile-word-select-w-ready"');
     expect(html).toContain('for="mobile-word-select-w-incomplete"');
     expect(html).toContain('min-w-[44px] min-h-[44px]');
+  });
+
+  it('keeps Restore and Delete Forever visible on collapsed mobile Trash cards alongside Details toggle', () => {
+    const trashedWord = makeWord({
+      id: 'w-trash',
+      word: 'obsolete',
+      deleted_at: '2026-01-10T00:00:00.000Z',
+    });
+
+    const html = renderToStaticMarkup(
+      <WordsTable
+        words={[trashedWord]}
+        loading={false}
+        error={null}
+        isUngrouped={true}
+        isTrash={true}
+        selectedWordIds={new Set()}
+        onToggleSelect={vi.fn()}
+        onToggleSelectAll={vi.fn()}
+      />
+    );
+
+    expect(html).toContain('id="mobile-restore-word-w-trash"');
+    expect(html).toContain('id="mobile-permanent-delete-word-w-trash"');
+    expect(html).toContain('id="mobile-word-details-toggle-w-trash"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('id="mobile-word-details-w-trash"');
+  });
+
+  it('renders expanded mobile dictionary panel with full context, folders, 44px contextual actions, and empty-detail fallback', () => {
+    const folders: Folder[] = [
+      {
+        id: 'f-lit',
+        name: 'Literary',
+        color: '#244238',
+        wordCount: 1,
+        created_at: '2026-01-01T00:00:00.000Z',
+        updated_at: 1700000000000,
+        sync_id: 'sync-f-lit',
+        deleted_at: null,
+      },
+    ];
+    const detailedWord = makeWord({
+      id: 'w-detailed',
+      word: 'alleviate',
+      part_of_speech: 'verb',
+      meaning: 'make suffering, deficiency, or a problem less severe',
+      example_sentence: 'A warm bath can help alleviate muscle tension after a long day.',
+      example_translation: 'A gentle bath eases tension after work.',
+      notes: 'Often paired with pain, stress, or poverty.',
+      folderIds: ['f-lit'],
+    });
+    const minimalWord = makeWord({
+      id: 'w-minimal',
+      word: 'terse',
+      meaning: 'sparing in the use of words; abrupt',
+      example_sentence: null,
+      example_translation: null,
+      notes: null,
+      folderIds: [],
+    });
+
+    const folderHtml = renderToStaticMarkup(
+      <WordsTable
+        words={[detailedWord, minimalWord]}
+        folders={folders}
+        loading={false}
+        error={null}
+        isUngrouped={false}
+        selectedWordIds={new Set()}
+        onToggleSelect={vi.fn()}
+        onToggleSelectAll={vi.fn()}
+        initialExpandedWordIds={['w-detailed', 'w-minimal']}
+      />
+    );
+
+    const mobileDetailedSection = folderHtml.slice(folderHtml.indexOf('id="mobile-word-details-w-detailed"'));
+    expect(mobileDetailedSection).toContain('id="mobile-word-details-w-detailed"');
+    expect(mobileDetailedSection).toContain('bg-secondary/35');
+    expect(mobileDetailedSection).toContain('border-border/80');
+    expect(mobileDetailedSection).toContain('Full Definition');
+    expect(mobileDetailedSection).toContain('Example Sentence');
+    expect(mobileDetailedSection).toContain('font-serif italic');
+    expect(mobileDetailedSection).toContain('A warm bath can help alleviate muscle tension after a long day.');
+    expect(mobileDetailedSection).toContain('Example Translation');
+    expect(mobileDetailedSection).toContain('A gentle bath eases tension after work.');
+    expect(mobileDetailedSection).toContain('Notes');
+    expect(mobileDetailedSection).toContain('Often paired with pain, stress, or poverty.');
+    expect(mobileDetailedSection).toContain('Literary');
+    expect(mobileDetailedSection).toContain('min-h-[44px]');
+    expect(mobileDetailedSection).toContain('>Edit<');
+    expect(mobileDetailedSection).toContain('>Remove<');
+    expect(mobileDetailedSection).toContain('>Delete<');
+    expect(mobileDetailedSection).toContain('No example sentence or notes added yet.');
+
+    const ungroupedHtml = renderToStaticMarkup(
+      <WordsTable
+        words={[detailedWord]}
+        folders={folders}
+        loading={false}
+        error={null}
+        isUngrouped={true}
+        selectedWordIds={new Set()}
+        onToggleSelect={vi.fn()}
+        onToggleSelectAll={vi.fn()}
+        initialExpandedWordIds={['w-detailed']}
+      />
+    );
+
+    const ungroupedMobileSection = ungroupedHtml.slice(ungroupedHtml.indexOf('id="mobile-word-details-w-detailed"'));
+    expect(ungroupedMobileSection).toContain('>Edit<');
+    expect(ungroupedMobileSection).not.toContain('>Remove<');
+    expect(ungroupedMobileSection).toContain('>Delete<');
   });
 });
 
