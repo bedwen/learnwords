@@ -73,7 +73,7 @@ export class SyncService {
 
     const reviewRows = db.prepare(`
       SELECT 
-        id, sync_id, word_id, rating, mastery_before, mastery_after,
+        id, sync_id, word_id, rating, mode, mastery_before, mastery_after,
         interval_step_before, interval_step_after, reviewed_at
       FROM review_history
       ORDER BY reviewed_at ASC
@@ -84,6 +84,7 @@ export class SyncService {
       sync_id: r.sync_id || r.id,
       word_id: r.word_id,
       rating: r.rating,
+      mode: r.mode === 'sentences' ? 'sentences' : 'words',
       mastery_before: r.mastery_before,
       mastery_after: r.mastery_after,
       interval_step_before: r.interval_step_before,
@@ -272,8 +273,8 @@ export class SyncService {
     `);
 
     const insertReviewStmt = db.prepare(`
-      INSERT OR IGNORE INTO review_history (id, sync_id, word_id, rating, mastery_before, mastery_after, interval_step_before, interval_step_after, reviewed_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT OR IGNORE INTO review_history (id, sync_id, word_id, rating, mode, mastery_before, mastery_after, interval_step_before, interval_step_after, reviewed_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     const insertWordFolderStmt = db.prepare(`
@@ -282,8 +283,12 @@ export class SyncService {
     `);
 
     const upsertStateStmt = db.prepare(`
-      INSERT INTO learning_states (id, word_id, mastery, interval_step, next_review, last_reviewed, review_count, correct_count, wrong_count, consecutive_correct)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO learning_states (
+        id, word_id, mastery, interval_step, next_review, last_reviewed,
+        review_count, correct_count, wrong_count, consecutive_correct,
+        sentence_mastery, sentence_interval_step, sentence_next_review, sentence_last_reviewed
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(word_id) DO UPDATE SET
         mastery = excluded.mastery,
         interval_step = excluded.interval_step,
@@ -292,7 +297,11 @@ export class SyncService {
         review_count = excluded.review_count,
         correct_count = excluded.correct_count,
         wrong_count = excluded.wrong_count,
-        consecutive_correct = excluded.consecutive_correct
+        consecutive_correct = excluded.consecutive_correct,
+        sentence_mastery = excluded.sentence_mastery,
+        sentence_interval_step = excluded.sentence_interval_step,
+        sentence_next_review = excluded.sentence_next_review,
+        sentence_last_reviewed = excluded.sentence_last_reviewed
     `);
 
     const tx = db.transaction(() => {
@@ -334,6 +343,7 @@ export class SyncService {
           r.sync_id || generateSyncId(),
           r.word_id,
           r.rating,
+          r.mode === 'sentences' ? 'sentences' : 'words',
           r.mastery_before,
           r.mastery_after,
           r.interval_step_before,
@@ -360,7 +370,11 @@ export class SyncService {
           s.review_count,
           s.correct_count,
           s.wrong_count,
-          s.consecutive_correct
+          s.consecutive_correct,
+          s.sentence_mastery ?? 0,
+          s.sentence_interval_step ?? 0,
+          s.sentence_next_review || s.next_review,
+          s.sentence_last_reviewed || null
         );
       }
     });

@@ -17,6 +17,7 @@ import {
   FolderListResponse,
   StudyMode,
   StudySessionKind,
+  FlashcardDirection,
   SessionReviewItem,
   UpdateWordDto,
 } from '../types';
@@ -34,6 +35,11 @@ import {
   PendingReview,
   UNDO_WINDOW_MS,
 } from '../learning/studySession';
+import {
+  canSpeakFlashcardWord,
+  loadFlashcardDirection,
+  saveFlashcardDirection,
+} from '../learning/flashcardDirection';
 import { speakText, stopSpeech } from '../lib/speech';
 import { useToast } from '../context/ToastContext';
 import { useBackButtonHandler } from '../context/BackButtonContext';
@@ -64,10 +70,20 @@ export function Study({ folderId }: StudyProps = {}) {
   const [error, setError] = useState<string | null>(null);
 
   // State for the current card
+  const [flashcardDirection, setFlashcardDirection] = useState<FlashcardDirection>(
+    () => loadFlashcardDirection()
+  );
   const [isRevealed, setIsRevealed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   // When true, disables CSS transition so the next card resets cleanly
   const [isTransitioning, setIsTransitioning] = useState(false);
+
+  const handleFlashcardDirectionChange = useCallback((nextDirection: FlashcardDirection) => {
+    setFlashcardDirection(nextDirection);
+    saveFlashcardDirection(nextDirection);
+    stopSpeech();
+    setIsRevealed(false);
+  }, []);
 
   // Single-step 5-second deferred-commit undo buffer
   const [pendingReview, setPendingReview] = useState<PendingReview | null>(null);
@@ -446,6 +462,9 @@ export function Study({ folderId }: StudyProps = {}) {
       if (!e.ctrlKey && !e.metaKey && !e.altKey && queue.length > 0 && !loading) {
         const lower = e.key.toLowerCase();
         if (lower === 'a') {
+          if (!canSpeakFlashcardWord(flashcardDirection, isRevealed)) {
+            return;
+          }
           e.preventDefault();
           speakText(queue[0].word, { lang: 'en-US' });
           return;
@@ -489,6 +508,7 @@ export function Study({ folderId }: StudyProps = {}) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     currentMode,
+    flashcardDirection,
     isRevealed,
     queue,
     reDrillCounts,
@@ -821,8 +841,47 @@ export function Study({ folderId }: StudyProps = {}) {
       ) : (
         /* Editorial Flashcard Stage + Bottom Thumb-Zone Action Dock */
         <div className="flex-1 md:flex-initial w-full max-w-[560px] flex flex-col justify-between px-4 md:px-0 min-h-0">
+          {/* Direction Selector */}
+          <div className="flex items-center justify-start w-full shrink-0 pt-1 pb-2 md:pt-0 md:pb-3">
+            <div
+              role="tablist"
+              aria-label="Study direction"
+              data-testid="flashcard-direction-toggle"
+              className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto p-1 bg-secondary/70 rounded-xl border border-border text-xs font-medium"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={flashcardDirection === 'word_to_meaning'}
+                data-testid="btn-direction-word-to-meaning"
+                onClick={() => handleFlashcardDirectionChange('word_to_meaning')}
+                className={`min-h-[44px] md:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg transition-colors cursor-pointer touch-manipulation ${
+                  flashcardDirection === 'word_to_meaning'
+                    ? 'bg-card text-foreground font-semibold border border-border/80'
+                    : 'text-muted-foreground hover:text-foreground border border-transparent'
+                }`}
+              >
+                Word → Meaning
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={flashcardDirection === 'meaning_to_word'}
+                data-testid="btn-direction-meaning-to-word"
+                onClick={() => handleFlashcardDirectionChange('meaning_to_word')}
+                className={`min-h-[44px] md:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg transition-colors cursor-pointer touch-manipulation ${
+                  flashcardDirection === 'meaning_to_word'
+                    ? 'bg-card text-foreground font-semibold border border-border/80'
+                    : 'text-muted-foreground hover:text-foreground border border-transparent'
+                }`}
+              >
+                Meaning → Word
+              </button>
+            </div>
+          </div>
+
           {/* Card Stage */}
-          <div className="flex-1 md:flex-initial flex flex-col justify-center min-h-0 py-3 md:py-2">
+          <div className="flex-1 md:flex-initial flex flex-col justify-center min-h-0 py-2 md:py-1">
             <div className="relative w-full flex-1 md:flex-initial h-full max-h-[460px] md:max-h-none min-h-[280px] md:min-h-[380px] [perspective:1200px]">
               {/* Subtle Tactile Card Stack Depth */}
               {queue.length > 2 && (
@@ -845,6 +904,7 @@ export function Study({ folderId }: StudyProps = {}) {
               >
                 {/* FRONT FACE — Serene, distraction-free recall cue */}
                 <div
+                  data-testid="flashcard-front"
                   className="absolute inset-0 [-webkit-backface-visibility:hidden] [backface-visibility:hidden] [transform:rotateY(0deg)] bg-card rounded-2xl border border-border px-6 py-6 sm:px-10 sm:py-8 flex flex-col items-center justify-between text-center cursor-pointer select-none"
                   style={{ pointerEvents: isRevealed ? 'none' : 'auto' }}
                   onClick={() => setIsRevealed(true)}
@@ -868,28 +928,49 @@ export function Study({ folderId }: StudyProps = {}) {
                   </div>
 
                   {/* Primary Recall Cue in Literary Serif */}
-                  <div className="flex-1 flex flex-col justify-center items-center w-full py-6">
-                    <h1 className="font-serif text-4xl sm:text-5xl font-medium tracking-tight text-foreground break-words w-full leading-tight select-text">
-                      {currentWord.word}
-                    </h1>
-                    {currentWord.part_of_speech && (
-                      <span className="font-serif italic text-sm sm:text-base text-muted-foreground mt-2.5">
-                        {currentWord.part_of_speech}
-                      </span>
+                  <div className="flex-1 flex flex-col justify-center items-center w-full py-6 min-h-0 overflow-y-auto">
+                    {flashcardDirection === 'meaning_to_word' ? (
+                      <>
+                        <h1
+                          data-testid="flashcard-front-prompt"
+                          className="font-serif text-2xl sm:text-[26px] font-medium tracking-tight text-foreground break-words max-w-[420px] w-full leading-[1.35] select-text"
+                        >
+                          {currentWord.meaning}
+                        </h1>
+                        {currentWord.part_of_speech && (
+                          <span className="font-serif italic text-sm sm:text-base text-muted-foreground mt-3">
+                            {currentWord.part_of_speech}
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <h1
+                          data-testid="flashcard-front-prompt"
+                          className="font-serif text-4xl sm:text-5xl font-medium tracking-tight text-foreground break-words w-full leading-tight select-text"
+                        >
+                          {currentWord.word}
+                        </h1>
+                        {currentWord.part_of_speech && (
+                          <span className="font-serif italic text-sm sm:text-base text-muted-foreground mt-2.5">
+                            {currentWord.part_of_speech}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            speakText(currentWord.word, { lang: 'en-US' });
+                          }}
+                          aria-label="Pronounce word"
+                          title="Pronounce word (A)"
+                          data-testid="btn-speak-front"
+                          className="mt-3 inline-flex items-center justify-center h-11 w-11 md:h-9 md:w-9 rounded-full text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors cursor-pointer touch-manipulation"
+                        >
+                          <Volume2 className="h-4 w-4" />
+                        </button>
+                      </>
                     )}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        speakText(currentWord.word, { lang: 'en-US' });
-                      }}
-                      aria-label="Pronounce word"
-                      title="Pronounce word (A)"
-                      data-testid="btn-speak-front"
-                      className="mt-3 inline-flex items-center justify-center h-11 w-11 md:h-9 md:w-9 rounded-full text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors cursor-pointer touch-manipulation"
-                    >
-                      <Volume2 className="h-4 w-4" />
-                    </button>
                   </div>
 
                   {/* Subtle Tap Cue */}
@@ -900,19 +981,28 @@ export function Study({ folderId }: StudyProps = {}) {
 
                 {/* BACK FACE — Clean Editorial Meaning & Context */}
                 <div
+                  data-testid="flashcard-back"
                   className="absolute inset-0 [-webkit-backface-visibility:hidden] [backface-visibility:hidden] [transform:rotateY(180deg)] bg-card rounded-2xl border border-border px-5 py-5 sm:px-10 sm:py-8 flex flex-col items-center text-center overflow-hidden"
                   style={{ pointerEvents: isRevealed ? 'auto' : 'none' }}
                 >
                   {/* Word Header */}
                   <div className="w-full flex items-center justify-between border-b border-border pb-3 mb-4 shrink-0 gap-2">
                     <div className="flex items-baseline gap-2 min-w-0">
-                      <span className="font-serif text-lg sm:text-xl font-medium text-foreground truncate select-text">
-                        {currentWord.word}
-                      </span>
-                      {currentWord.part_of_speech && (
-                        <span className="font-serif italic text-xs text-muted-foreground shrink-0">
-                          {currentWord.part_of_speech}
+                      {flashcardDirection === 'meaning_to_word' ? (
+                        <span className="text-sm font-medium text-muted-foreground truncate select-text">
+                          {currentWord.meaning}
                         </span>
+                      ) : (
+                        <>
+                          <span className="font-serif text-lg sm:text-xl font-medium text-foreground truncate select-text">
+                            {currentWord.word}
+                          </span>
+                          {currentWord.part_of_speech && (
+                            <span className="font-serif italic text-xs text-muted-foreground shrink-0">
+                              {currentWord.part_of_speech}
+                            </span>
+                          )}
+                        </>
                       )}
                     </div>
                     <div className="flex items-center gap-0 md:gap-1 shrink-0">
@@ -962,11 +1052,30 @@ export function Study({ folderId }: StudyProps = {}) {
 
                   {/* Scrollable Reveal Content */}
                   <div className="flex-1 w-full min-h-0 overflow-y-auto overscroll-contain flex flex-col justify-center space-y-5 text-left py-1">
-                    <div>
-                      <p className="text-xl sm:text-2xl font-medium text-foreground leading-snug break-words text-center select-text">
-                        {currentWord.meaning}
-                      </p>
-                    </div>
+                    {flashcardDirection === 'meaning_to_word' ? (
+                      <div className="text-center">
+                        <p
+                          data-testid="flashcard-back-answer"
+                          className="font-serif text-3xl sm:text-4xl font-medium tracking-tight text-foreground leading-tight break-words select-text"
+                        >
+                          {currentWord.word}
+                        </p>
+                        {currentWord.part_of_speech && (
+                          <p className="font-serif italic text-sm text-muted-foreground mt-1.5">
+                            {currentWord.part_of_speech}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <div>
+                        <p
+                          data-testid="flashcard-back-answer"
+                          className="text-xl sm:text-2xl font-medium text-foreground leading-snug break-words text-center select-text"
+                        >
+                          {currentWord.meaning}
+                        </p>
+                      </div>
+                    )}
 
                     {(currentWord.example_sentence || currentWord.example_translation) && (
                       <div className="border-l-2 border-primary/35 pl-4 py-0.5 space-y-1.5">

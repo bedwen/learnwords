@@ -85,9 +85,10 @@ export function importAllData(db: Database.Database, data: ExportData): void {
 
       // 3. Review History
       if (review_history.length > 0) {
-        const insertRh = db.prepare(`INSERT INTO review_history (id, sync_id, word_id, rating, mastery_before, mastery_after, interval_step_before, interval_step_after, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+        const insertRh = db.prepare(`INSERT INTO review_history (id, sync_id, word_id, rating, mode, mastery_before, mastery_after, interval_step_before, interval_step_after, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
         for (const rh of review_history) {
-          insertRh.run(rh.id, rh.sync_id ?? null, rh.word_id, rh.rating, rh.mastery_before, rh.mastery_after, rh.interval_step_before, rh.interval_step_after, rh.reviewed_at);
+          const mode = rh.mode === 'sentences' ? 'sentences' : 'words';
+          insertRh.run(rh.id, rh.sync_id ?? null, rh.word_id, rh.rating, mode, rh.mastery_before, rh.mastery_after, rh.interval_step_before, rh.interval_step_after, rh.reviewed_at);
         }
       }
 

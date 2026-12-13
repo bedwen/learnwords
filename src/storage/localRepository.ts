@@ -240,13 +240,15 @@ export class LocalRepository {
     const currentState = wordWithState.learning_state;
     const nowIso = new Date().toISOString();
 
-    // Fetch review history for this word
+    // Fetch review history for this word filtered by active study mode
     const allHistory = await this.adapter.queryByIndex<LocalReviewHistoryRecord>(
       'review_history',
       'word_id',
       wordId
     );
-    allHistory.sort((a, b) => a.reviewed_at.localeCompare(b.reviewed_at));
+    const modeHistory = allHistory
+      .filter((h) => (h.mode === 'sentences' ? 'sentences' : 'words') === mode)
+      .sort((a, b) => a.reviewed_at.localeCompare(b.reviewed_at));
 
     // Update review counters
     const isCorrect = rating === 'good' || rating === 'easy';
@@ -266,7 +268,7 @@ export class LocalRepository {
         next_review: currentState.sentence_next_review || nowIso,
         last_reviewed: currentState.sentence_last_reviewed || null,
       };
-      const rawEngineResult = LearningEngine.processReview(sentenceState, allHistory, rating, nowIso);
+      const rawEngineResult = LearningEngine.processReview(sentenceState, modeHistory, rating, nowIso);
       const engineResult = isCardNotDue(
         sentenceState.mastery,
         currentState.sentence_next_review,
@@ -297,6 +299,7 @@ export class LocalRepository {
         sync_id: generateId(),
         word_id: wordId,
         rating,
+        mode: 'sentences',
         mastery_before: sentenceState.mastery,
         mastery_after: engineResult.mastery,
         interval_step_before: sentenceState.interval_step,
@@ -305,7 +308,7 @@ export class LocalRepository {
       };
     } else {
       // Pure deterministic calculation for word flashcards
-      const rawEngineResult = LearningEngine.processReview(currentState, allHistory, rating, nowIso);
+      const rawEngineResult = LearningEngine.processReview(currentState, modeHistory, rating, nowIso);
       const engineResult = isCardNotDue(currentState.mastery, currentState.next_review, nowIso)
         ? clampNonDueResult(
             currentState.mastery,
@@ -332,6 +335,7 @@ export class LocalRepository {
         sync_id: generateId(),
         word_id: wordId,
         rating,
+        mode: 'words',
         mastery_before: currentState.mastery,
         mastery_after: engineResult.mastery,
         interval_step_before: currentState.interval_step,
@@ -1325,6 +1329,7 @@ export class LocalRepository {
     const normalizedReviewHistory: LocalReviewHistoryRecord[] = review_history.map((rh: any) => ({
       ...rh,
       sync_id: rh.sync_id || generateId(),
+      mode: rh.mode === 'sentences' ? 'sentences' : 'words',
     }));
 
     const normalizedFolders: Folder[] = folders.map((f: any) => ({
@@ -1667,7 +1672,10 @@ export class LocalRepository {
         word_id: wf.word_id,
         folder_id: wf.folder_id,
       })),
-      review_history: reviewHistory,
+      review_history: reviewHistory.map((r) => ({
+        ...r,
+        mode: r.mode === 'sentences' ? 'sentences' : 'words',
+      })),
     };
   }
 
