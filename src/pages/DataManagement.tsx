@@ -15,6 +15,7 @@ import {
   EyeOff,
   RotateCcw,
   ShieldAlert,
+  ChevronRight,
 } from 'lucide-react';
 import Papa from 'papaparse';
 import {
@@ -100,11 +101,11 @@ export function DataManagement() {
       const nextToken = await rotateLanSyncToken();
       setDesktopPairingToken(nextToken);
       setShowDesktopToken(true);
-      const msg = 'LAN pairing token rotated. Previously paired devices must enter the new token to sync.';
+      const msg = 'Pairing code updated. Previously paired devices must enter the new code to sync.';
       setSuccess(msg);
       toast.success(msg);
     } catch (err: any) {
-      const msg = err.message || 'Failed to rotate LAN pairing token.';
+      const msg = err.message || 'Failed to update pairing code.';
       setError(msg);
       toast.error(msg);
     } finally {
@@ -115,7 +116,7 @@ export function DataManagement() {
   const handleTestPeerConnection = async () => {
     const normalized = normalizePeerUrl(peerUrl);
     if (!normalized) {
-      const msg = "Please enter your computer's LAN IP address (e.g. 192.168.1.100:3001).";
+      const msg = "Please enter your other device's Wi-Fi address (e.g. 192.168.1.100:3001).";
       setError(msg);
       toast.error(msg);
       return;
@@ -132,15 +133,15 @@ export function DataManagement() {
     try {
       const check = await verifyPeerConnection(normalized, peerToken, 3000);
       if (check.reachable && check.authenticated) {
-        const msg = `Peer (${normalized}) is online and pairing token verified!`;
+        const msg = `Connected to ${normalized} and pairing code verified!`;
         setSuccess(msg);
         toast.success(msg);
       } else if (check.reachable && !check.authenticated) {
-        const msg = `Reached ${normalized}, but the pairing token is missing or invalid. Copy the LAN Pairing Token from your desktop server.`;
+        const msg = `Reached ${normalized}, but the pairing code is missing or invalid. Copy the Pairing Code from your desktop app.`;
         setError(msg);
         toast.error(msg);
       } else {
-        const msg = `Could not reach ${normalized}. Ensure the desktop server is running with --lan and both devices are on the same Wi-Fi.`;
+        const msg = `Could not reach ${normalized}. Make sure your desktop app is accepting Wi-Fi connections and both devices are on the same Wi-Fi network.`;
         setError(msg);
         toast.error(msg);
       }
@@ -184,7 +185,7 @@ export function DataManagement() {
           .catch(() => {});
       }
     } catch (err: any) {
-      const msg = err.message || 'LAN Peer Sync failed. Check peer URL and network connection.';
+      const msg = err.message || 'Wi-Fi sync failed. Check the device address, pairing code, and Wi-Fi connection.';
       setError(msg);
       toast.error(msg);
     } finally {
@@ -248,11 +249,11 @@ export function DataManagement() {
         toast.info('Export cancelled.');
         return;
       }
-      const msg = `Sync bundle exported successfully as ${filename}.`;
+      const msg = `Sync file exported successfully as ${filename}.`;
       setSuccess(msg);
       toast.success(msg);
     } catch (err: any) {
-      const msg = err.message || 'Failed to export sync bundle.';
+      const msg = err.message || 'Failed to export sync file.';
       setError(msg);
       toast.error(msg);
     } finally {
@@ -292,12 +293,12 @@ export function DataManagement() {
           })
           .catch(() => {});
       } else {
-        const msg = 'Smart Merge failed.';
+        const msg = 'Sync merge failed.';
         setError(msg);
         toast.error(msg);
       }
     } catch (err: any) {
-      const msg = err.message || 'Failed to merge sync bundle.';
+      const msg = err.message || 'Failed to merge sync file.';
       setError(msg);
       toast.error(msg);
     } finally {
@@ -510,40 +511,51 @@ export function DataManagement() {
           </TabsTrigger>
         </TabsList>
 
-        {/* Smart Sync Tab */}
+        {/* Sync Tab */}
         <TabsContent value="sync" className="space-y-6">
           <Card>
             <CardHeader>
               <div className="flex items-center gap-2">
                 <RefreshCw className="h-5 w-5 text-primary" />
                 <CardTitle className="text-base font-semibold">
-                  Smart Sync Bundle (File / Syncthing)
+                  Sync via File (USB / Syncthing)
                 </CardTitle>
               </div>
               <CardDescription>
-                Conflict-free, bi-directional delta synchronization between devices (Android, Windows, Linux) without third-party servers.
+                Sync your words and progress between Android, Windows, and Linux without an account or cloud server.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
-              <div className="p-4 rounded-xl bg-secondary/30 border border-border text-xs leading-relaxed text-muted-foreground space-y-2">
-                <p>
-                  <strong className="text-foreground">How it works:</strong> Export your sync bundle on one device and merge it on another. The pure TypeScript merge engine deterministically resolves edits via Last-Write-Wins (LWW) and losslessly combines review histories.
+              <div className="p-4 rounded-xl bg-secondary/30 border border-border text-xs leading-relaxed text-muted-foreground">
+                <p className="text-card-foreground/90">
+                  Export a sync file on one device and import it on another. Newer word edits win automatically, and review history from both devices is combined without losing progress.
                 </p>
-                <p>
-                  Place the exported bundle in a <strong className="text-foreground">Syncthing</strong>, USB, or local shared folder to keep your mobile and desktop devices harmonized 100% offline.
-                </p>
+                <details className="group mt-3 pt-2.5 border-t border-border/70">
+                  <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors select-none">
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open:rotate-90" />
+                    <span>Technical details</span>
+                  </summary>
+                  <div className="mt-2.5 pl-5 space-y-2 text-xs text-muted-foreground">
+                    <p>
+                      The merge engine deterministically resolves edits via Last-Write-Wins (LWW), propagates soft-deletes, and losslessly combines review histories.
+                    </p>
+                    <p>
+                      Place the exported sync file in a <strong className="text-foreground">Syncthing</strong>, USB, or local shared folder to keep your mobile and desktop devices synced 100% offline.
+                    </p>
+                  </div>
+                </details>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
                 {/* Export Action */}
-                <div className="p-4 rounded-xl border border-border bg-card space-y-3 flex flex-col justify-between">
-                  <div className="space-y-1">
-                    <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-                      <Download className="h-4 w-4 text-primary" />
-                      Export Sync Bundle
+                <div className="p-4 sm:p-5 rounded-xl border border-border bg-card space-y-3 flex flex-col justify-between">
+                  <div className="space-y-1.5">
+                    <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                      <Download className="h-4 w-4 text-primary shrink-0" />
+                      <span>Export Sync File</span>
                     </h3>
-                    <p className="text-xs text-muted-foreground">
-                      Generate a delta bundle containing vocabulary, folders, and review logs.
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      Save a sync file containing your vocabulary, folders, and review history.
                     </p>
                   </div>
                   <Button
@@ -552,19 +564,19 @@ export function DataManagement() {
                     className="w-full gap-2"
                   >
                     <Download className="h-4 w-4" />
-                    <span>Export Sync Bundle</span>
+                    <span>Export Sync File</span>
                   </Button>
                 </div>
 
                 {/* Merge Action */}
-                <div className="p-4 rounded-xl border border-border bg-card space-y-3 flex flex-col justify-between">
-                  <div className="space-y-1">
-                    <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-                      <Upload className="h-4 w-4 text-primary" />
-                      Merge Sync Bundle
+                <div className="p-4 sm:p-5 rounded-xl border border-border bg-card space-y-3 flex flex-col justify-between">
+                  <div className="space-y-1.5">
+                    <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                      <Upload className="h-4 w-4 text-primary shrink-0" />
+                      <span>Merge Sync File</span>
                     </h3>
-                    <p className="text-xs text-muted-foreground">
-                      Non-destructively absorb updates, new reviews, and soft-deletes from another device.
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      Combine word updates, new reviews, and deleted items from another device.
                     </p>
                   </div>
                   <input
@@ -581,41 +593,35 @@ export function DataManagement() {
                     className="w-full gap-2"
                   >
                     <Upload className="h-4 w-4" />
-                    <span>{isProcessing ? 'Merging...' : 'Merge Sync Bundle'}</span>
+                    <span>{isProcessing ? 'Merging...' : 'Merge Sync File'}</span>
                   </Button>
                 </div>
               </div>
             </CardContent>
           </Card>
 
-          {/* Direct LAN Peer Sync (Wi-Fi) Card */}
+          {/* Direct Wi-Fi Sync Card */}
           <Card>
             <CardHeader>
               <div className="flex items-center gap-2">
                 <Wifi className="h-5 w-5 text-primary" />
                 <CardTitle className="text-base font-semibold">
-                  Direct LAN Peer Sync (Wi-Fi)
+                  Direct Wi-Fi Sync
                 </CardTitle>
               </div>
               <CardDescription>
-                Synchronize directly with another LearnWords peer on your local Wi-Fi network without exporting files.
+                Sync directly with another LearnWords device on the same Wi-Fi network without exporting files.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="p-4 rounded-xl bg-secondary/30 border border-border text-xs leading-relaxed text-muted-foreground space-y-2.5">
-                <p>
-                  <strong className="text-foreground">Wi-Fi Synchronization:</strong> Enter the IP address and pairing token of your LearnWords peer node (e.g., <code className="text-primary font-mono font-medium">192.168.1.100:3001</code>). Make sure both devices are connected to the same Wi-Fi network and the desktop server is started with <code className="text-foreground font-mono">npm run dev:lan</code>.
+                <p className="text-card-foreground/90">
+                  Enter the address and pairing code shown on your other LearnWords device on the same Wi-Fi network.
                 </p>
-                <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-amber-700 dark:text-amber-300">
-                  <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
-                  <span>
-                    <strong>Trusted networks only:</strong> LAN sync runs over local HTTP without TLS. Only enable LAN mode and share your pairing token on private, trusted Wi-Fi networks.
-                  </span>
-                </div>
                 {!isMobileApp() && desktopPeerUrl && (
                   <div className="pt-2 mt-2 border-t border-border/60 flex flex-wrap items-center justify-between gap-2">
                     <span>
-                      <strong className="text-foreground">This Computer's LAN Address:</strong>{' '}
+                      <strong className="text-foreground">This Computer's Address:</strong>{' '}
                       <code className="text-primary font-mono font-semibold">{desktopPeerUrl}</code>
                     </span>
                     <Button
@@ -626,7 +632,7 @@ export function DataManagement() {
                       onClick={() => {
                         if (navigator?.clipboard?.writeText) {
                           navigator.clipboard.writeText(desktopPeerUrl).then(() => {
-                            toast.success('Copied LAN address to clipboard!');
+                            toast.success('Copied device address to clipboard!');
                           }).catch(() => {});
                         }
                       }}
@@ -641,7 +647,7 @@ export function DataManagement() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="flex items-center gap-1.5">
                         <KeyRound className="h-3.5 w-3.5 text-primary shrink-0" />
-                        <strong className="text-foreground">LAN Pairing Token:</strong>{' '}
+                        <strong className="text-foreground">Pairing Code:</strong>{' '}
                         <code className="text-primary font-mono font-semibold break-all">
                           {showDesktopToken
                             ? desktopPairingToken
@@ -667,7 +673,7 @@ export function DataManagement() {
                           onClick={() => {
                             if (navigator?.clipboard?.writeText) {
                               navigator.clipboard.writeText(desktopPairingToken).then(() => {
-                                toast.success('Copied LAN pairing token to clipboard!');
+                                toast.success('Copied pairing code to clipboard!');
                               }).catch(() => {});
                             }
                           }}
@@ -684,21 +690,40 @@ export function DataManagement() {
                           disabled={isRotatingToken}
                         >
                           <RotateCcw className={`h-3.5 w-3.5 ${isRotatingToken ? 'animate-spin' : ''}`} />
-                          <span>{isRotatingToken ? 'Rotating...' : 'Rotate Token'}</span>
+                          <span>{isRotatingToken ? 'Updating...' : 'New Code'}</span>
                         </Button>
                       </div>
                     </div>
                     <p className="text-[11px] text-muted-foreground">
-                      Enter this token once on your Android device to pair. Rotating the token immediately revokes all previously paired devices.
+                      Enter this code once on your Android device to pair. Generating a new code immediately disconnects previously paired devices.
                     </p>
                   </div>
                 )}
+                <details className="group pt-2.5 border-t border-border/70">
+                  <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors select-none">
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open:rotate-90" />
+                    <span>Desktop setup &amp; network details</span>
+                  </summary>
+                  <div className="mt-2.5 pl-5 space-y-2.5 text-xs text-muted-foreground">
+                    <p>
+                      To accept Wi-Fi sync connections on desktop, start the app with{' '}
+                      <code className="text-foreground font-mono">npm run dev:lan</code> and connect both devices to the same Wi-Fi network (for example,{' '}
+                      <code className="text-primary font-mono font-medium">192.168.1.100:3001</code>).
+                    </p>
+                    <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-amber-700 dark:text-amber-300">
+                      <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
+                      <span>
+                        <strong>Trusted networks only:</strong> Wi-Fi sync runs over local HTTP without TLS. Only enable LAN mode and share your pairing code on private, trusted Wi-Fi networks.
+                      </span>
+                    </div>
+                  </div>
+                </details>
               </div>
 
               <div className="space-y-3 pt-1">
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-foreground">
-                    Peer Server URL
+                    Device Address
                   </label>
                   <Input
                     type="text"
@@ -711,14 +736,14 @@ export function DataManagement() {
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-foreground">
-                    LAN Pairing Token
+                    Pairing Code
                   </label>
                   <div className="flex gap-2">
                     <Input
                       type={showPeerToken ? 'text' : 'password'}
                       value={peerToken}
                       onChange={handlePeerTokenChange}
-                      placeholder="Paste 64-character token from desktop server"
+                      placeholder="Paste pairing code from your other device"
                       autoComplete="off"
                       spellCheck={false}
                       disabled={isLanSyncing || isTestingPeer || isProcessing}
@@ -731,7 +756,7 @@ export function DataManagement() {
                       onClick={() => setShowPeerToken((prev) => !prev)}
                       disabled={isLanSyncing || isTestingPeer || isProcessing}
                       className="shrink-0 px-3"
-                      aria-label={showPeerToken ? 'Hide pairing token' : 'Show pairing token'}
+                      aria-label={showPeerToken ? 'Hide pairing code' : 'Show pairing code'}
                     >
                       {showPeerToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </Button>
@@ -762,13 +787,7 @@ export function DataManagement() {
                     className="w-full sm:flex-1 gap-2"
                   >
                     <RefreshCw className={`h-4 w-4 ${isLanSyncing ? 'animate-spin' : ''}`} />
-                    <span>
-                      {isLanSyncing
-                        ? 'Syncing with Peer...'
-                        : isMobileApp()
-                        ? 'Sync Now'
-                        : 'Sync with Peer'}
-                    </span>
+                    <span>{isLanSyncing ? 'Syncing...' : 'Sync Now'}</span>
                   </Button>
                 </div>
               </div>
