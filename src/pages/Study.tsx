@@ -16,6 +16,7 @@ import {
   Folder,
   FolderListResponse,
   StudyMode,
+  StudySessionKind,
   SessionReviewItem,
   UpdateWordDto,
 } from '../types';
@@ -58,6 +59,7 @@ export function Study({ folderId }: StudyProps = {}) {
   const [sessionReviews, setSessionReviews] = useState<SessionReviewItem[]>([]);
   const [reDrillCounts, setReDrillCounts] = useState<Record<string, number>>({});
   const [missedWords, setMissedWords] = useState<WordWithState[]>([]);
+  const [sessionKind, setSessionKind] = useState<StudySessionKind>('scheduled');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -194,6 +196,7 @@ export function Study({ folderId }: StudyProps = {}) {
   const toggleMode = () => {
     stopSpeech();
     void flushPendingReview();
+    setSessionKind('scheduled');
     setSessionReviews([]);
     setReDrillCounts({});
     setMissedWords([]);
@@ -214,6 +217,7 @@ export function Study({ folderId }: StudyProps = {}) {
     async (practiceAll = false) => {
       await flushPendingReview();
       setLoading(true);
+      setSessionKind(practiceAll ? 'practice' : 'scheduled');
       if (practiceAll) {
         setSessionReviews([]);
         setReDrillCounts({});
@@ -238,6 +242,7 @@ export function Study({ folderId }: StudyProps = {}) {
       if (words.length === 0) return;
       stopSpeech();
       void flushPendingReview();
+      setSessionKind('practice');
       setSessionReviews([]);
       setReDrillCounts({});
       setMissedWords([]);
@@ -282,7 +287,10 @@ export function Study({ folderId }: StudyProps = {}) {
         sessionReviews,
         reDrillCounts,
         missedWords,
+        sessionKind,
       };
+      const isPracticeRating =
+        sessionKind === 'practice' || isReDrillCard(currentWord.id, reDrillCounts);
 
       const transition = applyStudyRating(previousState, rating, currentMode);
 
@@ -305,6 +313,7 @@ export function Study({ folderId }: StudyProps = {}) {
         rating,
         mode: currentMode,
         shouldSubmitReview: transition.shouldSubmitReview,
+        isPracticeRating,
         previousState,
       };
 
@@ -317,7 +326,16 @@ export function Study({ folderId }: StudyProps = {}) {
 
       setSubmitting(false);
     },
-    [queue, sessionReviews, reDrillCounts, missedWords, submitting, currentMode, flushPendingReview]
+    [
+      queue,
+      sessionReviews,
+      reDrillCounts,
+      missedWords,
+      sessionKind,
+      submitting,
+      currentMode,
+      flushPendingReview,
+    ]
   );
 
   const handleUndo = useCallback(() => {
@@ -338,6 +356,7 @@ export function Study({ folderId }: StudyProps = {}) {
     setSessionReviews(pending.previousState.sessionReviews);
     setReDrillCounts(pending.previousState.reDrillCounts);
     setMissedWords(pending.previousState.missedWords);
+    setSessionKind(pending.previousState.sessionKind ?? 'scheduled');
     setIsRevealed(true);
     if (pending.mode === 'sentences') {
       setSentenceRestoreKey((k) => k + 1);
@@ -439,6 +458,16 @@ export function Study({ folderId }: StudyProps = {}) {
       }
 
       if (isRevealed && !submitting && queue.length > 0) {
+        const isBinaryPracticeBar =
+          sessionKind === 'practice' || isReDrillCard(queue[0].id, reDrillCounts);
+        if (isBinaryPracticeBar) {
+          if (e.key === '1') {
+            handleRating('again');
+          } else if (e.key === '2') {
+            handleRating('good');
+          }
+          return;
+        }
         switch (e.key) {
           case '1':
             handleRating('again');
@@ -458,7 +487,19 @@ export function Study({ folderId }: StudyProps = {}) {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentMode, isRevealed, queue, loading, submitting, handleRating, handleUndo, editingWord, leaveConfirmOpen]);
+  }, [
+    currentMode,
+    isRevealed,
+    queue,
+    reDrillCounts,
+    sessionKind,
+    loading,
+    submitting,
+    handleRating,
+    handleUndo,
+    editingWord,
+    leaveConfirmOpen,
+  ]);
 
   const getWordFolderLabels = (word: WordWithState): string => {
     if (!word.folderIds || word.folderIds.length === 0) {
@@ -479,6 +520,7 @@ export function Study({ folderId }: StudyProps = {}) {
     stopSpeech();
     void flushPendingReview();
     setActiveFolderId(fId);
+    setSessionKind('scheduled');
     setSessionReviews([]);
     setReDrillCounts({});
     setMissedWords([]);
@@ -553,6 +595,7 @@ export function Study({ folderId }: StudyProps = {}) {
               <StudyUndoBar
                 word={pendingReview.wordText}
                 rating={pendingReview.rating}
+                isPracticeRating={pendingReview.isPracticeRating}
                 onUndo={handleUndo}
               />
             </div>
@@ -560,6 +603,7 @@ export function Study({ folderId }: StudyProps = {}) {
           <SessionSummary
             reviews={sessionReviews}
             mode={currentMode}
+            sessionKind={sessionKind}
             folderName={getActiveFolderName()}
             missedWords={missedWords}
             onDrillMissed={handleDrillMissed}
@@ -708,6 +752,12 @@ export function Study({ folderId }: StudyProps = {}) {
           >
             <span className="hidden sm:inline">
               {queue.length} {queueUnit} in queue
+              {sessionKind === 'practice' && (
+                <>
+                  {' · '}
+                  <span data-testid="practice-mode-label">Practice · No schedule change</span>
+                </>
+              )}
               {activeReDrillCount > 0 && (
                 <>
                   {' · '}
@@ -717,6 +767,7 @@ export function Study({ folderId }: StudyProps = {}) {
             </span>
             <span className="sm:hidden">
               {queue.length} left
+              {sessionKind === 'practice' && ' · Practice'}
               {activeReDrillCount > 0 && (
                 <>
                   {' · '}
@@ -749,6 +800,7 @@ export function Study({ folderId }: StudyProps = {}) {
             queue={queue}
             folders={folders}
             isReDrill={isCurrentReDrill}
+            sessionKind={sessionKind}
             canRequeue={canRequeueCurrent}
             onReview={handleRating}
             onSwitchToFlashcards={toggleMode}
@@ -759,6 +811,7 @@ export function Study({ folderId }: StudyProps = {}) {
                 <StudyUndoBar
                   word={pendingReview.wordText}
                   rating={pendingReview.rating}
+                  isPracticeRating={pendingReview.isPracticeRating}
                   onUndo={handleUndo}
                 />
               ) : null
@@ -962,6 +1015,7 @@ export function Study({ folderId }: StudyProps = {}) {
               <StudyUndoBar
                 word={pendingReview.wordText}
                 rating={pendingReview.rating}
+                isPracticeRating={pendingReview.isPracticeRating}
                 onUndo={handleUndo}
               />
             )}
@@ -983,6 +1037,8 @@ export function Study({ folderId }: StudyProps = {}) {
               <SrsRatingBar
                 intervalStep={currentWord.learning_state.interval_step}
                 canRequeue={canRequeueCurrent}
+                isReDrill={isCurrentReDrill}
+                sessionKind={sessionKind}
                 disabled={submitting}
                 onRate={handleRating}
               />

@@ -10,12 +10,20 @@ const RATING_LABELS: Record<ReviewRating, string> = {
 export interface StudyUndoBarProps {
   word: string;
   rating: ReviewRating;
+  isPracticeRating?: boolean;
   onUndo: () => void;
   className?: string;
 }
 
-export function StudyUndoBar({ word, rating, onUndo, className = '' }: StudyUndoBarProps) {
-  const ratingLabel = RATING_LABELS[rating];
+export function StudyUndoBar({
+  word,
+  rating,
+  isPracticeRating = false,
+  onUndo,
+  className = '',
+}: StudyUndoBarProps) {
+  const ratingLabel =
+    isPracticeRating && rating === 'good' ? 'Got it' : RATING_LABELS[rating];
 
   return (
     <div

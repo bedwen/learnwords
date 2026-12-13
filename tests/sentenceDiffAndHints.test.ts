@@ -340,4 +340,61 @@ describe('SentencePracticeView rendering for touch targets, shortcuts, and targe
       });
     }
   });
+
+  it('aligns keyboard shortcuts 1-2 and renders binary Again/Got it bar in re-drill or practice mode', () => {
+    const practiceCtx = {
+      isTextInput: false,
+      isPracticeTextarea: false,
+      isRevealed: true,
+      submitting: false,
+      hasWord: true,
+      direction: 'sentence_to_translation' as const,
+      canShowMoreHints: false,
+      isPracticeMode: true,
+    };
+
+    expect(
+      resolveSentenceKeyAction(
+        { key: '1', ctrlKey: false, metaKey: false, altKey: false },
+        practiceCtx
+      )
+    ).toEqual({ type: 'rate', rating: 'again', preventDefault: true });
+    expect(
+      resolveSentenceKeyAction(
+        { key: '2', ctrlKey: false, metaKey: false, altKey: false },
+        practiceCtx
+      )
+    ).toEqual({ type: 'rate', rating: 'good', preventDefault: true });
+    expect(
+      resolveSentenceKeyAction(
+        { key: '3', ctrlKey: false, metaKey: false, altKey: false },
+        practiceCtx
+      )
+    ).toBeNull();
+    expect(
+      resolveSentenceKeyAction(
+        { key: '4', ctrlKey: false, metaKey: false, altKey: false },
+        practiceCtx
+      )
+    ).toBeNull();
+
+    const reDrillHtml = renderToStaticMarkup(
+      React.createElement(SentencePracticeView, {
+        queue: [makeWord()],
+        folders: [],
+        isReDrill: true,
+        onReview: vi.fn(),
+        onSwitchToFlashcards: vi.fn(),
+        onRefreshQueue: vi.fn(),
+        defaultRevealed: true,
+      })
+    );
+
+    expect(reDrillHtml).toContain('Re-drill');
+    expect(reDrillHtml).toContain('Again');
+    expect(reDrillHtml).toContain('Got it');
+    expect(reDrillHtml).toContain('No schedule change');
+    expect(reDrillHtml).not.toContain('srs-rate-hard');
+    expect(reDrillHtml).not.toContain('srs-rate-easy');
+  });
 });

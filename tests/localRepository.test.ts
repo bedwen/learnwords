@@ -224,6 +224,36 @@ describe('LocalRepository & Autonomous Client-Side Storage', () => {
       expect(updated.learning_state.mastery).toBe(4); // Mastered!
       expect(updated.learning_state.interval_step).toBe(4); // 30 days
     });
+
+    it('does not advance interval_step or push next_review forward for non-due words and sentences', async () => {
+      const word = await repo.createWord({
+        word: 'tenacious',
+        meaning: 'persistent',
+        level: 'C1',
+        example_sentence: 'A tenacious learner persists.',
+        example_translation: 'A persistent learner keeps going.',
+      });
+
+      const firstWord = await repo.processReview(word.id, 'good', 'words');
+      expect(firstWord.learning_state.mastery).toBe(1);
+      expect(firstWord.learning_state.interval_step).toBe(1);
+      const wordNextReview = firstWord.learning_state.next_review;
+
+      const crammedWord = await repo.processReview(word.id, 'easy', 'words');
+      expect(crammedWord.learning_state.mastery).toBe(1);
+      expect(crammedWord.learning_state.interval_step).toBe(1);
+      expect(crammedWord.learning_state.next_review).toBe(wordNextReview);
+
+      const firstSentence = await repo.processReview(word.id, 'good', 'sentences');
+      expect(firstSentence.learning_state.sentence_mastery).toBe(1);
+      expect(firstSentence.learning_state.sentence_interval_step).toBe(1);
+      const sentenceNextReview = firstSentence.learning_state.sentence_next_review;
+
+      const crammedSentence = await repo.processReview(word.id, 'easy', 'sentences');
+      expect(crammedSentence.learning_state.sentence_mastery).toBe(1);
+      expect(crammedSentence.learning_state.sentence_interval_step).toBe(1);
+      expect(crammedSentence.learning_state.sentence_next_review).toBe(sentenceNextReview);
+    });
   });
 
   describe('Cascade Deletion & Integrity Invariants', () => {

@@ -80,4 +80,50 @@ describe('StudyService', () => {
     expect(updatedIds).not.toContain(wordAgain.id);
     expect(updatedIds).not.toContain(wordHard.id);
   });
+
+  it('does not advance interval_step or push next_review forward for a non-due word', () => {
+    const word = WordService.createWord({
+      word: 'tenacious',
+      meaning: 'holding firmly to a purpose',
+      level: 'C1',
+      example_sentence: 'A tenacious learner persists.',
+      example_translation: 'A persistent learner keeps going.',
+    });
+
+    const first = StudyService.processReview(word.id, 'good', 'words');
+    expect(first.learning_state.mastery).toBe(1);
+    expect(first.learning_state.interval_step).toBe(1);
+    const scheduledNextReview = first.learning_state.next_review;
+
+    // Submitting Good or Easy while card is not yet due must not inflate interval_step or next_review
+    const crammedGood = StudyService.processReview(word.id, 'good', 'words');
+    expect(crammedGood.learning_state.interval_step).toBe(1);
+    expect(crammedGood.learning_state.mastery).toBe(1);
+    expect(crammedGood.learning_state.next_review).toBe(scheduledNextReview);
+
+    const crammedEasy = StudyService.processReview(word.id, 'easy', 'words');
+    expect(crammedEasy.learning_state.interval_step).toBe(1);
+    expect(crammedEasy.learning_state.mastery).toBe(1);
+    expect(crammedEasy.learning_state.next_review).toBe(scheduledNextReview);
+  });
+
+  it('does not advance sentence_interval_step or push sentence_next_review forward for a non-due sentence', () => {
+    const word = WordService.createWord({
+      word: 'lucid',
+      meaning: 'clear and easy to understand',
+      level: 'B2',
+      example_sentence: 'She gave a lucid explanation.',
+      example_translation: 'She gave a clear explanation.',
+    });
+
+    const first = StudyService.processReview(word.id, 'good', 'sentences');
+    expect(first.learning_state.sentence_mastery).toBe(1);
+    expect(first.learning_state.sentence_interval_step).toBe(1);
+    const scheduledSentenceNext = first.learning_state.sentence_next_review;
+
+    const crammedEasy = StudyService.processReview(word.id, 'easy', 'sentences');
+    expect(crammedEasy.learning_state.sentence_interval_step).toBe(1);
+    expect(crammedEasy.learning_state.sentence_mastery).toBe(1);
+    expect(crammedEasy.learning_state.sentence_next_review).toBe(scheduledSentenceNext);
+  });
 });
