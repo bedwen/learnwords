@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { performance } from 'node:perf_hooks';
 import {
   mergeWords,
   mergeFolders,
@@ -7,6 +8,7 @@ import {
   executeSmartMerge,
   normalizeTimestamp,
 } from '../src/storage/smartMerge';
+import { LearningEngine } from '../src/learning/learningEngine';
 import {
   LocalRepository,
   generateId,
@@ -15,7 +17,14 @@ import {
   IndexedDbAdapter,
   createInMemoryIDBFactory,
 } from '../src/storage/indexedDb';
-import { Word, Folder, LocalReviewHistoryRecord, SyncBundle } from '../src/types';
+import {
+  Word,
+  Folder,
+  LearningState,
+  LocalReviewHistoryRecord,
+  ReviewRating,
+  SyncBundle,
+} from '../src/types';
 
 describe('Smart Merge Engine (Pure Functions)', () => {
   describe('mergeWords (Last-Write-Wins & Soft Delete)', () => {
@@ -336,6 +345,29 @@ describe('Smart Merge Engine (Pure Functions)', () => {
       expect(result.added).toBe(1);
       expect(result.merged).toHaveLength(3);
       expect(result.merged.map((r) => r.sync_id)).toEqual(['sync-r1', 'sync-r2', 'sync-r3-mobile']);
+      expect(result.affectedWordIds).toEqual(new Set(['w1']));
+    });
+
+    it('returns empty affectedWordIds when all incoming reviews are duplicates', () => {
+      const localReviews: LocalReviewHistoryRecord[] = [
+        {
+          id: 'r1',
+          sync_id: 'sync-r1',
+          word_id: 'w1',
+          rating: 'good',
+          mastery_before: 0,
+          mastery_after: 1,
+          interval_step_before: 0,
+          interval_step_after: 1,
+          reviewed_at: '2026-01-01T10:00:00.000Z',
+        },
+      ];
+
+      const result = mergeReviews(localReviews, [
+        { ...localReviews[0], id: 'r1-copy' },
+      ]);
+      expect(result.added).toBe(0);
+      expect(result.affectedWordIds.size).toBe(0);
     });
   });
 
@@ -396,6 +428,190 @@ describe('Smart Merge Engine (Pure Functions)', () => {
       expect(state.interval_step).toBe(3);
       expect(state.mastery).toBe(3);
       expect(state.last_reviewed).toBe('2026-01-11T10:00:00.000Z');
+    });
+
+    it('matches step-by-step processReview bit-for-bit across 100 randomized review histories (including out-of-order timestamps)', () => {
+      const ratings: ReviewRating[] = ['again', 'hard', 'good', 'easy'];
+      let seed = 987654321;
+      const rand = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 0x100000000;
+      };
+
+      for (let trial = 0; trial < 100; trial++) {
+        const word: Word = {
+          id: `w-prop-${trial}`,
+          sync_id: `sync-w-prop-${trial}`,
+          word: `word_${trial}`,
+          meaning: 'test',
+          level: 'B2',
+          created_at: '2025-01-01T00:00:00.000Z',
+          updated_at: 1000,
+          deleted_at: null,
+        };
+
+        const existingState: LearningState | undefined =
+          trial % 2 === 0
+            ? {
+                id: `ls-${trial}`,
+                word_id: word.id,
+                mastery: 0,
+                interval_step: 0,
+                next_review: word.created_at,
+                last_reviewed: null,
+                review_count: 0,
+                correct_count: 0,
+                wrong_count: 0,
+                consecutive_correct: 0,
+                sentence_mastery: 2,
+                sentence_interval_step: 3,
+                sentence_next_review: '2026-03-01T00:00:00.000Z',
+                sentence_last_reviewed: '2026-02-15T00:00:00.000Z',
+              }
+            : undefined;
+
+        const len = 1 + Math.floor(rand() * 50);
+        const reviews: LocalReviewHistoryRecord[] = [];
+        let tsMs = Date.UTC(2025, 0, 1, 9, 0, 0);
+
+        for (let i = 0; i < len; i++) {
+          const sameDay = rand() < 0.3;
+          tsMs += sameDay
+            ? Math.floor(rand() * 3600_000) + 1000
+            : (1 + Math.floor(rand() * 4)) * 86400_000;
+          const r = rand();
+          const rating: ReviewRating =
+            trial % 3 === 0
+              ? r < 0.15
+                ? 'again'
+                : r < 0.25
+                  ? 'hard'
+                  : r < 0.7
+                    ? 'good'
+                    : 'easy'
+              : ratings[Math.floor(r * ratings.length)];
+
+          reviews.push({
+            id: `rev-${trial}-${i}`,
+            sync_id: `sync-rev-${trial}-${i}`,
+            word_id: word.id,
+            rating,
+            mastery_before: 0,
+            mastery_after: 1,
+            interval_step_before: 0,
+            interval_step_after: 1,
+            reviewed_at: new Date(tsMs).toISOString(),
+          });
+        }
+
+        // Shuffle every odd trial to exercise out-of-order sorting path
+        if (trial % 2 === 1) {
+          for (let i = reviews.length - 1; i > 0; i--) {
+            const j = Math.floor(rand() * (i + 1));
+            [reviews[i], reviews[j]] = [reviews[j], reviews[i]];
+          }
+        }
+
+        // Reference step-by-step processReview loop
+        const sortedRef = [...reviews].sort((a, b) => a.reviewed_at.localeCompare(b.reviewed_at));
+        let expected: LearningState = {
+          id: existingState?.id || 'placeholder-id',
+          word_id: word.id,
+          mastery: 0,
+          interval_step: 0,
+          next_review: word.created_at || sortedRef[0].reviewed_at,
+          last_reviewed: null,
+          review_count: 0,
+          correct_count: 0,
+          wrong_count: 0,
+          consecutive_correct: 0,
+          sentence_mastery: existingState?.sentence_mastery ?? 0,
+          sentence_interval_step: existingState?.sentence_interval_step ?? 0,
+          sentence_next_review:
+            existingState?.sentence_next_review ?? (word.created_at || sortedRef[0].reviewed_at),
+          sentence_last_reviewed: existingState?.sentence_last_reviewed ?? null,
+        };
+        const prior: { rating: ReviewRating; reviewed_at: string }[] = [];
+        for (const rev of sortedRef) {
+          const res = LearningEngine.processReview(expected, prior, rev.rating, rev.reviewed_at);
+          const isCorrect = rev.rating === 'good' || rev.rating === 'easy';
+          expected = {
+            ...expected,
+            mastery: res.mastery,
+            interval_step: res.interval_step,
+            next_review: res.next_review,
+            last_reviewed: rev.reviewed_at,
+            review_count: expected.review_count + 1,
+            correct_count: expected.correct_count + (isCorrect ? 1 : 0),
+            wrong_count: expected.wrong_count + (isCorrect ? 0 : 1),
+            consecutive_correct: isCorrect ? expected.consecutive_correct + 1 : 0,
+          };
+          prior.push({ rating: rev.rating, reviewed_at: rev.reviewed_at });
+        }
+
+        const actual = harmonizeWordLearningState(word, existingState, reviews);
+        if (!existingState) {
+          expected.id = actual.id;
+        }
+        expect(actual).toEqual(expected);
+      }
+    });
+
+    it('scales linearly when review count doubles from 100 to 200 per word', () => {
+      const makeReviews = (count: number): LocalReviewHistoryRecord[] => {
+        const list: LocalReviewHistoryRecord[] = [];
+        const baseMs = Date.UTC(2025, 0, 1, 10, 0, 0);
+        for (let i = 0; i < count; i++) {
+          list.push({
+            id: `r-${i}`,
+            sync_id: `sr-${i}`,
+            word_id: 'w-scale',
+            rating: i % 10 === 0 ? 'again' : 'good',
+            mastery_before: 0,
+            mastery_after: 1,
+            interval_step_before: 0,
+            interval_step_after: 1,
+            reviewed_at: new Date(baseMs + i * 86400_000).toISOString(),
+          });
+        }
+        return list;
+      };
+
+      const word: Word = {
+        id: 'w-scale',
+        sync_id: 'sync-w-scale',
+        word: 'scalable',
+        meaning: 'able to scale',
+        level: 'C1',
+        created_at: '2025-01-01T00:00:00.000Z',
+        updated_at: 1000,
+        deleted_at: null,
+      };
+
+      const reviews100 = makeReviews(100);
+      const reviews200 = makeReviews(200);
+
+      // Warmup JIT
+      for (let i = 0; i < 50; i++) {
+        harmonizeWordLearningState(word, undefined, reviews100);
+        harmonizeWordLearningState(word, undefined, reviews200);
+      }
+
+      const iterations = 400;
+      const start100 = performance.now();
+      for (let i = 0; i < iterations; i++) {
+        harmonizeWordLearningState(word, undefined, reviews100);
+      }
+      const time100 = performance.now() - start100;
+
+      const start200 = performance.now();
+      for (let i = 0; i < iterations; i++) {
+        harmonizeWordLearningState(word, undefined, reviews200);
+      }
+      const time200 = performance.now() - start200;
+
+      const ratio = time200 / time100;
+      expect(ratio).toBeLessThanOrEqual(2.5);
     });
   });
 
@@ -534,5 +750,103 @@ describe('SyncBundle Integration & LocalRepository Roundtrip', () => {
     expect(await repoA.getWordById(word.id)).toBeNull();
     const wordsOnA = await repoA.getWords();
     expect(wordsOnA).toHaveLength(0);
+  });
+
+  it('skips replay for unchanged words while replaying dirty, missing-state, and count-mismatched words', async () => {
+    const cleanWord = await repoA.createWord({
+      word: 'unchanged',
+      meaning: 'stays the same',
+      level: 'B1',
+    });
+    const dirtyWord = await repoA.createWord({
+      word: 'updated_reviews',
+      meaning: 'gets new reviews',
+      level: 'B2',
+    });
+    const missingStateWord = await repoA.createWord({
+      word: 'missing_state',
+      meaning: 'loses learning_state row',
+      level: 'C1',
+    });
+    const mismatchedWord = await repoA.createWord({
+      word: 'mismatched_count',
+      meaning: 'has stale review_count',
+      level: 'C2',
+    });
+
+    await repoA.processReview(cleanWord.id, 'good');
+    await repoA.processReview(dirtyWord.id, 'good');
+    await repoA.processReview(missingStateWord.id, 'good');
+    await repoA.processReview(mismatchedWord.id, 'good');
+
+    // Set custom sentence_* fields on cleanWord to verify they remain intact when skipped
+    const allStates = await adapterA.getAll<LearningState>('learning_states');
+    const cleanState = allStates.find((s) => s.word_id === cleanWord.id)!;
+    const updatedCleanState: LearningState = {
+      ...cleanState,
+      sentence_mastery: 3,
+      sentence_interval_step: 4,
+      sentence_next_review: '2026-09-01T00:00:00.000Z',
+      sentence_last_reviewed: '2026-08-01T00:00:00.000Z',
+    };
+    await adapterA.put('learning_states', updatedCleanState);
+
+    // Delete learning_state for missingStateWord to test self-healing
+    const missingStateRow = allStates.find((s) => s.word_id === missingStateWord.id)!;
+    await adapterA.delete('learning_states', missingStateRow.id);
+
+    // Corrupt review_count for mismatchedWord to test self-healing
+    const mismatchedStateRow = allStates.find((s) => s.word_id === mismatchedWord.id)!;
+    await adapterA.put('learning_states', {
+      ...mismatchedStateRow,
+      review_count: 99,
+    });
+
+    const incomingBundle: SyncBundle = {
+      version: 1,
+      deviceId: 'remote-device',
+      exportedAt: new Date().toISOString(),
+      words: [],
+      folders: [],
+      word_folders: [],
+      review_history: [
+        {
+          id: 'new-rev-dirty',
+          sync_id: 'sync-new-rev-dirty',
+          word_id: dirtyWord.id,
+          rating: 'easy',
+          mastery_before: 1,
+          mastery_after: 2,
+          interval_step_before: 1,
+          interval_step_after: 3,
+          reviewed_at: '2026-08-10T10:00:00.000Z',
+        },
+      ],
+    };
+
+    const replaySpy = vi.spyOn(LearningEngine, 'replayHistory');
+    try {
+      await executeSmartMerge(adapterA, incomingBundle);
+
+      // Exactly 3 words should be replayed: dirtyWord, missingStateWord, mismatchedWord.
+      // cleanWord must be skipped!
+      expect(replaySpy).toHaveBeenCalledTimes(3);
+    } finally {
+      replaySpy.mockRestore();
+    }
+
+    const postStates = await adapterA.getAll<LearningState>('learning_states');
+    const postClean = postStates.find((s) => s.word_id === cleanWord.id)!;
+    expect(postClean).toEqual(updatedCleanState);
+
+    const postDirty = postStates.find((s) => s.word_id === dirtyWord.id)!;
+    expect(postDirty.review_count).toBe(2);
+
+    const postMissing = postStates.find((s) => s.word_id === missingStateWord.id)!;
+    expect(postMissing).toBeDefined();
+    expect(postMissing.review_count).toBe(1);
+
+    const postMismatched = postStates.find((s) => s.word_id === mismatchedWord.id)!;
+    expect(postMismatched.review_count).toBe(1);
   });
 });

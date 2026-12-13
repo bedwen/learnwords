@@ -213,23 +213,32 @@ export class SyncService {
 
     const validReviews = reviewMerge.merged.filter((r) => validWordIds.has(r.word_id));
 
-    // 7. Harmonize learning states for all words
+    // 7. Harmonize learning states only for dirty, missing, or count-mismatched words
     const reviewsByWord = new Map<string, LocalReviewHistoryRecord[]>();
     for (const rev of validReviews) {
-      const list = reviewsByWord.get(rev.word_id) || [];
+      let list = reviewsByWord.get(rev.word_id);
+      if (!list) {
+        list = [];
+        reviewsByWord.set(rev.word_id, list);
+      }
       list.push(rev);
-      reviewsByWord.set(rev.word_id, list);
     }
 
     const harmonizedStates: LearningState[] = [];
     for (const word of wordMerge.merged) {
+      const existingState = localStateMap.get(word.id);
       const wordReviews = reviewsByWord.get(word.id) || [];
-      const state = harmonizeWordLearningState(
-        word,
-        localStateMap.get(word.id),
-        wordReviews
-      );
-      harmonizedStates.push(state);
+      if (
+        !existingState ||
+        reviewMerge.affectedWordIds.has(word.id) ||
+        existingState.review_count !== wordReviews.length
+      ) {
+        harmonizedStates.push(
+          harmonizeWordLearningState(word, existingState, wordReviews)
+        );
+      } else {
+        harmonizedStates.push(existingState);
+      }
     }
 
     // 8. Transactional write to SQLite

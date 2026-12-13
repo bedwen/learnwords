@@ -8,6 +8,14 @@ export interface EngineResult {
   next_review: string;
 }
 
+export interface ReplayResult extends EngineResult {
+  last_reviewed: string;
+  review_count: number;
+  correct_count: number;
+  wrong_count: number;
+  consecutive_correct: number;
+}
+
 export const INTERVAL_STEPS_DAYS = [
   1,   // Step 0
   3,   // Step 1
@@ -47,49 +55,9 @@ export class LearningEngine {
     rating: ReviewRating,
     nowIsoString: string
   ): EngineResult {
-    const now = new Date(nowIsoString);
-
-    let newIntervalStep = currentState.interval_step;
-    let newMastery = currentState.mastery;
-
-    // 1. Calculate new interval step based on rating
-    switch (rating) {
-      case 'again':
-        newIntervalStep = Math.max(0, currentState.interval_step - 1);
-        break;
-      case 'hard':
-        // Stay at current step
-        break;
-      case 'good':
-        newIntervalStep = Math.min(7, currentState.interval_step + 1);
-        break;
-      case 'easy':
-        newIntervalStep = Math.min(7, currentState.interval_step + 2);
-        break;
-    }
-
-    // 2. Calculate Mastery Progression / Regression
-    if (rating === 'again') {
-      // Mastery Regression / Transition from New
-      if (currentState.mastery === 0) {
-        newMastery = 1; // New -> Learning
-      } else if (currentState.mastery === 1 || currentState.mastery === 2) {
-        newMastery = 1; // Learning, Familiar -> Learning
-      } else if (currentState.mastery === 3) {
-        newMastery = 2; // Strong -> Familiar
-      } else if (currentState.mastery === 4) {
-        newMastery = 3; // Mastered -> Strong
-      }
-    } else if (rating === 'hard') {
-      if (currentState.mastery === 0) {
-        newMastery = 1; // New -> Learning
-      }
-    } else if (rating === 'good' || rating === 'easy') {
-      // Progression
-      if (currentState.mastery < 3) {
-        newMastery = currentState.mastery + 1;
-      }
-    }
+    const step = this.computeStep(currentState.mastery, currentState.interval_step, rating);
+    const newIntervalStep = step.intervalStep;
+    let newMastery = step.mastery;
 
     // 3. The Mastered Criterion Check
     // "A word may become Mastered only when all conditions are true"
@@ -104,15 +72,153 @@ export class LearningEngine {
     }
 
     // 4. Calculate next_review date
-    const intervalDays = INTERVAL_STEPS_DAYS[newIntervalStep];
-    const nextReviewDate = new Date(now);
-    nextReviewDate.setUTCDate(nextReviewDate.getUTCDate() + intervalDays);
-    
     return {
       mastery: newMastery,
       interval_step: newIntervalStep,
-      next_review: nextReviewDate.toISOString(),
+      next_review: this.computeNextReview(nowIsoString, newIntervalStep),
     };
+  }
+
+  /**
+   * Replay a chronologically ordered review history in O(R) time with O(1)
+   * per-step mastery criteria tracking, sharing exact SRS rules with processReview.
+   */
+  static replayHistory(
+    reviews: ReviewHistoryRecord[],
+    initialMastery = 0,
+    initialIntervalStep = 0
+  ): ReplayResult | null {
+    if (reviews.length === 0) {
+      return null;
+    }
+
+    let mastery = initialMastery;
+    let intervalStep = initialIntervalStep;
+    let successfulCount = 0;
+    let consecutiveSuccessful = 0;
+    const distinctDays = new Set<string>();
+
+    for (let i = 0; i < reviews.length; i++) {
+      const rev = reviews[i];
+      const rating = rev.rating;
+      const isSuccessful = rating === 'good' || rating === 'easy';
+
+      if (isSuccessful) {
+        successfulCount++;
+        consecutiveSuccessful++;
+      } else {
+        consecutiveSuccessful = 0;
+      }
+
+      if (distinctDays.size < 3) {
+        const reviewedAt = rev.reviewed_at;
+        const tIdx = reviewedAt.indexOf('T');
+        distinctDays.add(tIdx === -1 ? reviewedAt : reviewedAt.slice(0, tIdx));
+      }
+
+      const step = this.computeStep(mastery, intervalStep, rating);
+      mastery = step.mastery;
+      intervalStep = step.intervalStep;
+
+      if (mastery === 3 || mastery === 4) {
+        if (
+          this.isMasteredState(
+            intervalStep,
+            successfulCount,
+            consecutiveSuccessful,
+            distinctDays.size
+          )
+        ) {
+          mastery = 4;
+        } else if (mastery === 4) {
+          mastery = 3;
+        }
+      }
+    }
+
+    const lastReviewed = reviews[reviews.length - 1].reviewed_at;
+
+    return {
+      mastery,
+      interval_step: intervalStep,
+      next_review: this.computeNextReview(lastReviewed, intervalStep),
+      last_reviewed: lastReviewed,
+      review_count: reviews.length,
+      correct_count: successfulCount,
+      wrong_count: reviews.length - successfulCount,
+      consecutive_correct: consecutiveSuccessful,
+    };
+  }
+
+  private static computeStep(
+    currentMastery: number,
+    currentIntervalStep: number,
+    rating: ReviewRating
+  ): { mastery: number; intervalStep: number } {
+    let newIntervalStep = currentIntervalStep;
+    let newMastery = currentMastery;
+
+    // 1. Calculate new interval step based on rating
+    switch (rating) {
+      case 'again':
+        newIntervalStep = Math.max(0, currentIntervalStep - 1);
+        break;
+      case 'hard':
+        // Stay at current step
+        break;
+      case 'good':
+        newIntervalStep = Math.min(7, currentIntervalStep + 1);
+        break;
+      case 'easy':
+        newIntervalStep = Math.min(7, currentIntervalStep + 2);
+        break;
+    }
+
+    // 2. Calculate Mastery Progression / Regression
+    if (rating === 'again') {
+      // Mastery Regression / Transition from New
+      if (currentMastery === 0) {
+        newMastery = 1; // New -> Learning
+      } else if (currentMastery === 1 || currentMastery === 2) {
+        newMastery = 1; // Learning, Familiar -> Learning
+      } else if (currentMastery === 3) {
+        newMastery = 2; // Strong -> Familiar
+      } else if (currentMastery === 4) {
+        newMastery = 3; // Mastered -> Strong
+      }
+    } else if (rating === 'hard') {
+      if (currentMastery === 0) {
+        newMastery = 1; // New -> Learning
+      }
+    } else if (rating === 'good' || rating === 'easy') {
+      // Progression
+      if (currentMastery < 3) {
+        newMastery = currentMastery + 1;
+      }
+    }
+
+    return { mastery: newMastery, intervalStep: newIntervalStep };
+  }
+
+  private static isMasteredState(
+    newIntervalStep: number,
+    successfulCount: number,
+    consecutiveSuccessful: number,
+    distinctDayCount: number
+  ): boolean {
+    return (
+      INTERVAL_STEPS_DAYS[newIntervalStep] >= 30 &&
+      successfulCount >= 5 &&
+      consecutiveSuccessful >= 3 &&
+      distinctDayCount >= 3
+    );
+  }
+
+  private static computeNextReview(nowIsoString: string, intervalStep: number): string {
+    const intervalDays = INTERVAL_STEPS_DAYS[intervalStep];
+    const nextReviewDate = new Date(nowIsoString);
+    nextReviewDate.setUTCDate(nextReviewDate.getUTCDate() + intervalDays);
+    return nextReviewDate.toISOString();
   }
 
   private static checkMasteredCriteria(
@@ -125,22 +231,39 @@ export class LearningEngine {
     // interval is at least 30 days (Step 4)
     if (INTERVAL_STEPS_DAYS[newIntervalStep] < 30) return false;
 
-    // at least 5 successful reviews
-    const allRatings = [...history.map(h => h.rating), currentRating];
-    const successfulRatings = allRatings.filter(r => r === 'good' || r === 'easy');
-    if (successfulRatings.length < 5) return false;
+    const isCurrentSuccessful = currentRating === 'good' || currentRating === 'easy';
+    if (!isCurrentSuccessful) return false;
 
-    // the last 3 reviews were successful
-    if (allRatings.length < 3) return false;
-    const lastThree = allRatings.slice(-3);
-    const lastThreeSuccessful = lastThree.every(r => r === 'good' || r === 'easy');
-    if (!lastThreeSuccessful) return false;
+    let successfulCount = 1;
+    let consecutiveSuccessful = 1;
+    let countingConsecutive = true;
+    const distinctDays = new Set<string>();
+    const nowTIdx = nowIsoString.indexOf('T');
+    distinctDays.add(nowTIdx === -1 ? nowIsoString : nowIsoString.slice(0, nowTIdx));
 
-    // reviews occurred on at least 3 different calendar days
-    const days = new Set(history.map(h => h.reviewed_at.split('T')[0]));
-    days.add(nowIsoString.split('T')[0]);
-    if (days.size < 3) return false;
+    for (let i = history.length - 1; i >= 0; i--) {
+      const h = history[i];
+      const isSuccess = h.rating === 'good' || h.rating === 'easy';
+      if (isSuccess) {
+        successfulCount++;
+        if (countingConsecutive) {
+          consecutiveSuccessful++;
+        }
+      } else {
+        countingConsecutive = false;
+      }
 
-    return true; 
+      if (distinctDays.size < 3) {
+        const tIdx = h.reviewed_at.indexOf('T');
+        distinctDays.add(tIdx === -1 ? h.reviewed_at : h.reviewed_at.slice(0, tIdx));
+      }
+    }
+
+    return this.isMasteredState(
+      newIntervalStep,
+      successfulCount,
+      consecutiveSuccessful,
+      distinctDays.size
+    );
   }
 }
