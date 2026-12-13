@@ -189,7 +189,7 @@ describe('LearningEngine', () => {
         const prior: ReviewHistoryRecord[] = [];
         for (const rev of history) {
           const res = LearningEngine.processReview(refState, prior, rev.rating, rev.reviewed_at);
-          const isCorrect = rev.rating === 'good' || rev.rating === 'easy';
+          const isCorrect = rev.rating !== 'again';
           refState = {
             ...refState,
             mastery: res.mastery,
@@ -215,6 +215,25 @@ describe('LearningEngine', () => {
         expect(linear!.wrong_count).toBe(refState.wrong_count);
         expect(linear!.consecutive_correct).toBe(refState.consecutive_correct);
       }
+    });
+
+    it('counts Hard as recalled in replayHistory without promoting directly to Mastered', () => {
+      const history: ReviewHistoryRecord[] = [
+        { rating: 'good', reviewed_at: '2025-01-01T10:00:00.000Z' },
+        { rating: 'good', reviewed_at: '2025-01-04T10:00:00.000Z' },
+        { rating: 'good', reviewed_at: '2025-01-11T10:00:00.000Z' },
+        { rating: 'good', reviewed_at: '2025-01-25T10:00:00.000Z' }, // step 4 (30d), 4 good -> Strong (mastery 3)
+        { rating: 'hard', reviewed_at: '2025-02-24T10:00:00.000Z' }, // 5th review, Hard: recalled but must NOT promote to Mastered
+      ];
+
+      const result = LearningEngine.replayHistory(history);
+      expect(result).not.toBeNull();
+      expect(result!.review_count).toBe(5);
+      expect(result!.correct_count).toBe(5);
+      expect(result!.wrong_count).toBe(0);
+      expect(result!.consecutive_correct).toBe(5);
+      expect(result!.interval_step).toBe(4);
+      expect(result!.mastery).toBe(3); // Held at Strong, not promoted to Mastered
     });
   });
 

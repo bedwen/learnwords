@@ -93,6 +93,82 @@ export function initializeSchema(db: Database.Database): void {
   `);
 
   migrateColumns(db);
+  reconcileHardRecallCounters(db);
+}
+
+const HARD_RECALL_RECONCILED_USER_VERSION = 1;
+
+/**
+ * One-time, schema-preserving counter reconciliation pass.
+ * Recomputes correct_count, wrong_count, and consecutive_correct on learning_states
+ * from review_history so historical Hard ratings are counted as recalled (rating !== 'again').
+ */
+export function reconcileHardRecallCounters(db: Database.Database): void {
+  const currentVersion = db.pragma('user_version', { simple: true }) as number;
+  if (currentVersion >= HARD_RECALL_RECONCILED_USER_VERSION) {
+    return;
+  }
+
+  const rows = db
+    .prepare(
+      `SELECT word_id, rating
+       FROM review_history
+       ORDER BY word_id ASC, reviewed_at ASC, rowid ASC`
+    )
+    .all() as Array<{ word_id: string; rating: string }>;
+
+  const updateStmt = db.prepare(`
+    UPDATE learning_states
+    SET correct_count = ?, wrong_count = ?, consecutive_correct = ?
+    WHERE word_id = ?
+      AND review_count = ?
+      AND (correct_count != ? OR wrong_count != ? OR consecutive_correct != ?)
+  `);
+
+  const tx = db.transaction(() => {
+    let currentWordId: string | null = null;
+    let correctCount = 0;
+    let wrongCount = 0;
+    let consecutiveCorrect = 0;
+
+    const flushWord = () => {
+      if (currentWordId === null) return;
+      const totalReviews = correctCount + wrongCount;
+      updateStmt.run(
+        correctCount,
+        wrongCount,
+        consecutiveCorrect,
+        currentWordId,
+        totalReviews,
+        correctCount,
+        wrongCount,
+        consecutiveCorrect
+      );
+    };
+
+    for (const row of rows) {
+      if (row.word_id !== currentWordId) {
+        flushWord();
+        currentWordId = row.word_id;
+        correctCount = 0;
+        wrongCount = 0;
+        consecutiveCorrect = 0;
+      }
+
+      if (row.rating !== 'again') {
+        correctCount++;
+        consecutiveCorrect++;
+      } else {
+        wrongCount++;
+        consecutiveCorrect = 0;
+      }
+    }
+
+    flushWord();
+    db.pragma(`user_version = ${HARD_RECALL_RECONCILED_USER_VERSION}`);
+  });
+
+  tx();
 }
 
 function migrateColumns(db: Database.Database): void {

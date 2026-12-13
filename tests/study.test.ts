@@ -3,6 +3,7 @@ import Database from 'better-sqlite3';
 import { initializeSchema } from '../server/db/schema';
 import { WordService } from '../server/services/words';
 import { StudyService } from '../server/services/study';
+import { HomeService } from '../server/services/home';
 
 vi.mock('../server/db', () => ({
   getDatabase: () => globalThis.__TEST_DB__
@@ -186,5 +187,33 @@ describe('StudyService', () => {
     const promoted = StudyService.processReview(word.id, 'good', 'words');
     expect(promoted.learning_state.interval_step).toBe(4);
     expect(promoted.learning_state.mastery).toBe(4); // Mastered!
+  });
+
+  it('counts Hard as recalled without incrementing wrong_count and excludes 3x Hard word from difficultWords', () => {
+    const word = WordService.createWord({
+      word: 'ubiquitous',
+      meaning: 'present everywhere',
+      level: 'C1',
+    });
+
+    const first = StudyService.processReview(word.id, 'hard');
+    expect(first.learning_state.correct_count).toBe(1);
+    expect(first.learning_state.wrong_count).toBe(0);
+    expect(first.learning_state.consecutive_correct).toBe(1);
+    expect(first.learning_state.interval_step).toBe(0);
+    expect(first.learning_state.mastery).toBe(1);
+
+    const second = StudyService.processReview(word.id, 'hard');
+    const third = StudyService.processReview(word.id, 'hard');
+    expect(second.learning_state.wrong_count).toBe(0);
+    expect(third.learning_state.review_count).toBe(3);
+    expect(third.learning_state.correct_count).toBe(3);
+    expect(third.learning_state.wrong_count).toBe(0);
+    expect(third.learning_state.consecutive_correct).toBe(3);
+
+    const stats = HomeService.getDetailedStats();
+    expect(stats.accuracy).toBe(100);
+    expect(stats.totalWrong).toBe(0);
+    expect(stats.difficultWords.map((w) => w.id)).not.toContain(word.id);
   });
 });

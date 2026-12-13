@@ -8,6 +8,8 @@ import {
   Target,
   ChevronDown,
   ChevronUp,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import {
   ReviewRating,
@@ -28,6 +30,7 @@ export interface SessionSummaryProps {
   folderName: string;
   missedWords?: WordWithState[];
   defaultExpandMissed?: boolean;
+  defaultShowMeanings?: boolean;
   onDrillMissed?: (words: WordWithState[]) => void;
   onPracticeAll: () => void;
   onToggleMode: () => void;
@@ -54,7 +57,7 @@ export function calculateSessionMetrics(
   const hardCount = reviews.filter((r) => r.rating === 'hard').length;
   const goodCount = reviews.filter((r) => r.rating === 'good').length;
   const easyCount = reviews.filter((r) => r.rating === 'easy').length;
-  const correctCount = goodCount + easyCount;
+  const correctCount = hardCount + goodCount + easyCount;
   const needsReviewCount = againCount + hardCount;
   const accuracy = total > 0 ? Math.round((correctCount / total) * 100) : 0;
 
@@ -87,14 +90,17 @@ interface MissedWordsSectionProps {
   missedWords: WordWithState[];
   reviews: SessionReviewItem[];
   defaultExpanded?: boolean;
+  defaultShowMeanings?: boolean;
 }
 
 function MissedWordsSection({
   missedWords,
   reviews,
   defaultExpanded = false,
+  defaultShowMeanings = false,
 }: MissedWordsSectionProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
+  const [showMeanings, setShowMeanings] = useState(defaultShowMeanings);
 
   if (missedWords.length === 0) {
     return null;
@@ -108,9 +114,30 @@ function MissedWordsSection({
 
   return (
     <div className="text-left" data-testid="words-to-review-section">
-      <h3 className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground mb-2.5">
-        Words to review
-      </h3>
+      <div className="flex items-center justify-between gap-2 mb-2.5">
+        <h3 className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+          Words to review
+        </h3>
+        <button
+          type="button"
+          onClick={() => setShowMeanings((prev) => !prev)}
+          aria-pressed={showMeanings}
+          data-testid="btn-toggle-meanings"
+          className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-2 py-1 -mr-2 sm:mr-0 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer touch-manipulation"
+        >
+          {showMeanings ? (
+            <>
+              <EyeOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Hide meanings</span>
+            </>
+          ) : (
+            <>
+              <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Show meanings</span>
+            </>
+          )}
+        </button>
+      </div>
 
       <ul className="rounded-xl border border-border bg-secondary/40 divide-y divide-border overflow-hidden">
         {visibleWords.map((word) => {
@@ -121,7 +148,7 @@ function MissedWordsSection({
             <li
               key={word.id}
               data-testid={`missed-word-item-${word.id}`}
-              className="px-4 py-3 flex items-center justify-between gap-4"
+              className="px-4 py-3 flex items-start justify-between gap-4"
             >
               <div className="min-w-0">
                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -134,15 +161,22 @@ function MissedWordsSection({
                     </span>
                   )}
                 </div>
-                <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed select-text">
-                  {word.meaning}
-                </p>
+                {showMeanings && (
+                  <p
+                    data-testid={`missed-word-meaning-${word.id}`}
+                    className="mt-1 text-xs text-muted-foreground leading-relaxed select-text"
+                  >
+                    {word.meaning}
+                  </p>
+                )}
               </div>
               {rating && (
                 <span
                   data-testid={`missed-word-rating-${word.id}`}
-                  className={`text-xs font-medium shrink-0 ${
-                    rating === 'again' ? 'text-recall-again' : 'text-recall-hard'
+                  className={`text-xs font-medium shrink-0 px-2 py-0.5 rounded ${
+                    rating === 'again'
+                      ? 'text-recall-again bg-recall-again/10'
+                      : 'text-recall-hard bg-recall-hard/10'
                   }`}
                 >
                   {rating === 'again' ? 'Again' : 'Hard'}
@@ -187,6 +221,7 @@ export function SessionSummary({
   folderName,
   missedWords,
   defaultExpandMissed = false,
+  defaultShowMeanings = false,
   onDrillMissed,
   onPracticeAll,
   onToggleMode,
@@ -208,6 +243,20 @@ export function SessionSummary({
   const missedList = missedWords ?? [];
   const showDrillMissed =
     needsReviewCount > 0 && missedList.length > 0 && typeof onDrillMissed === 'function';
+
+  const needsReviewAccentClass =
+    againCount > 0
+      ? 'text-recall-again'
+      : hardCount > 0
+        ? 'text-recall-hard'
+        : 'text-foreground';
+
+  const drillMissedLabel =
+    againCount > 0 && hardCount > 0
+      ? `Review Flagged (${missedList.length})`
+      : againCount === 0 && hardCount > 0
+        ? `Practice Hard Words (${missedList.length})`
+        : `Drill Missed (${missedList.length})`;
 
   const isSentences = mode === 'sentences';
   const practiceAllLabel = isSentences ? 'Practice All Sentences' : 'Practice All Words';
@@ -286,9 +335,7 @@ export function SessionSummary({
                 {isPractice ? 'Missed' : 'Needs Review'}
               </span>
               <span
-                className={`mt-1 text-2xl font-semibold tabular-nums ${
-                  needsReviewCount > 0 ? 'text-recall-again' : 'text-foreground'
-                }`}
+                className={`mt-1 text-2xl font-semibold tabular-nums ${needsReviewAccentClass}`}
                 data-testid="metric-needs-review"
               >
                 {needsReviewCount}
@@ -362,6 +409,7 @@ export function SessionSummary({
             missedWords={missedList}
             reviews={reviews}
             defaultExpanded={defaultExpandMissed}
+            defaultShowMeanings={defaultShowMeanings}
           />
         )}
 
@@ -377,7 +425,7 @@ export function SessionSummary({
                   data-testid="btn-drill-missed"
                 >
                   <Target className="h-4 w-4 shrink-0" />
-                  <span>Drill Missed ({missedList.length})</span>
+                  <span>{drillMissedLabel}</span>
                 </Button>
                 <Button
                   variant="secondary"

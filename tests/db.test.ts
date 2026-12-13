@@ -365,4 +365,72 @@ describe('Database Schema', () => {
       expect(result.foreign_keys).toBe(1);
     });
   });
+
+  describe('One-time Hard recall counter reconciliation', () => {
+    it('reconciles historical Hard ratings from review_history without schema changes and runs once', () => {
+      const legacyDb = createTestDatabase();
+      try {
+        // Initialize schema, then reset user_version to 0 to simulate pre-upgrade DB
+        initializeSchema(legacyDb);
+        legacyDb.pragma('user_version = 0');
+
+        const w1 = nanoid();
+        const w2 = nanoid();
+        legacyDb
+          .prepare('INSERT INTO words (id, word, meaning, level) VALUES (?, ?, ?, ?)')
+          .run(w1, 'ephemeral', 'short-lived', 'C1');
+        legacyDb
+          .prepare('INSERT INTO words (id, word, meaning, level) VALUES (?, ?, ?, ?)')
+          .run(w2, 'tenacious', 'persistent', 'C1');
+
+        // Legacy counters where Hard was counted as wrong and reset consecutive_correct
+        legacyDb
+          .prepare(
+            `INSERT INTO learning_states
+              (id, word_id, mastery, interval_step, next_review, review_count, correct_count, wrong_count, consecutive_correct)
+              VALUES (?, ?, 1, 0, ?, 3, 0, 3, 0)`
+          )
+          .run(nanoid(), w1, now());
+        legacyDb
+          .prepare(
+            `INSERT INTO learning_states
+              (id, word_id, mastery, interval_step, next_review, review_count, correct_count, wrong_count, consecutive_correct)
+              VALUES (?, ?, 2, 1, ?, 4, 2, 2, 0)`
+          )
+          .run(nanoid(), w2, now());
+
+        const insertRev = legacyDb.prepare(
+          `INSERT INTO review_history
+            (id, word_id, rating, mode, mastery_before, mastery_after, interval_step_before, interval_step_after, reviewed_at)
+            VALUES (?, ?, ?, 'words', 0, 1, 0, 0, ?)`
+        );
+        // w1: 3x hard
+        insertRev.run(nanoid(), w1, 'hard', '2025-01-01T10:00:00.000Z');
+        insertRev.run(nanoid(), w1, 'hard', '2025-01-02T10:00:00.000Z');
+        insertRev.run(nanoid(), w1, 'hard', '2025-01-03T10:00:00.000Z');
+
+        // w2: again, good, good, hard -> 3 recalled, 1 wrong, consecutive 3
+        insertRev.run(nanoid(), w2, 'again', '2025-01-01T10:00:00.000Z');
+        insertRev.run(nanoid(), w2, 'good', '2025-01-02T10:00:00.000Z');
+        insertRev.run(nanoid(), w2, 'good', '2025-01-03T10:00:00.000Z');
+        insertRev.run(nanoid(), w2, 'hard', '2025-01-04T10:00:00.000Z');
+
+        initializeSchema(legacyDb);
+
+        const s1 = legacyDb
+          .prepare('SELECT correct_count, wrong_count, consecutive_correct FROM learning_states WHERE word_id = ?')
+          .get(w1) as { correct_count: number; wrong_count: number; consecutive_correct: number };
+        expect(s1).toEqual({ correct_count: 3, wrong_count: 0, consecutive_correct: 3 });
+
+        const s2 = legacyDb
+          .prepare('SELECT correct_count, wrong_count, consecutive_correct FROM learning_states WHERE word_id = ?')
+          .get(w2) as { correct_count: number; wrong_count: number; consecutive_correct: number };
+        expect(s2).toEqual({ correct_count: 3, wrong_count: 1, consecutive_correct: 3 });
+
+        expect(legacyDb.pragma('user_version', { simple: true })).toBe(1);
+      } finally {
+        legacyDb.close();
+      }
+    });
+  });
 });

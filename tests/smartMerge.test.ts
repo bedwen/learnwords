@@ -534,7 +534,7 @@ describe('Smart Merge Engine (Pure Functions)', () => {
         const prior: { rating: ReviewRating; reviewed_at: string }[] = [];
         for (const rev of sortedRef) {
           const res = LearningEngine.processReview(expected, prior, rev.rating, rev.reviewed_at);
-          const isCorrect = rev.rating === 'good' || rev.rating === 'easy';
+          const isCorrect = rev.rating !== 'again';
           expected = {
             ...expected,
             mastery: res.mastery,
@@ -555,6 +555,79 @@ describe('Smart Merge Engine (Pure Functions)', () => {
         }
         expect(actual).toEqual(expected);
       }
+    });
+
+    it('produces identical correct_count, wrong_count, and consecutive_correct as LearningEngine.replayHistory for Hard ratings', () => {
+      const word: Word = {
+        id: 'w-hard-eq',
+        sync_id: 'sync-w-hard-eq',
+        word: 'ephemeral',
+        meaning: 'short-lived',
+        level: 'C1',
+        created_at: '2025-01-01T00:00:00.000Z',
+        updated_at: 1000,
+        deleted_at: null,
+      };
+      const reviews: LocalReviewHistoryRecord[] = [
+        {
+          id: 'r1',
+          sync_id: 's1',
+          word_id: word.id,
+          rating: 'again',
+          mode: 'words',
+          mastery_before: 0,
+          mastery_after: 1,
+          interval_step_before: 0,
+          interval_step_after: 0,
+          reviewed_at: '2025-01-02T10:00:00.000Z',
+        },
+        {
+          id: 'r2',
+          sync_id: 's2',
+          word_id: word.id,
+          rating: 'hard',
+          mode: 'words',
+          mastery_before: 1,
+          mastery_after: 1,
+          interval_step_before: 0,
+          interval_step_after: 0,
+          reviewed_at: '2025-01-03T10:00:00.000Z',
+        },
+        {
+          id: 'r3',
+          sync_id: 's3',
+          word_id: word.id,
+          rating: 'good',
+          mode: 'words',
+          mastery_before: 1,
+          mastery_after: 2,
+          interval_step_before: 0,
+          interval_step_after: 1,
+          reviewed_at: '2025-01-04T10:00:00.000Z',
+        },
+        {
+          id: 'r4',
+          sync_id: 's4',
+          word_id: word.id,
+          rating: 'hard',
+          mode: 'words',
+          mastery_before: 2,
+          mastery_after: 2,
+          interval_step_before: 1,
+          interval_step_after: 1,
+          reviewed_at: '2025-01-05T10:00:00.000Z',
+        },
+      ];
+
+      const replay = LearningEngine.replayHistory(reviews)!;
+      const harmonized = harmonizeWordLearningState(word, undefined, reviews);
+
+      expect(harmonized.correct_count).toBe(3);
+      expect(harmonized.wrong_count).toBe(1);
+      expect(harmonized.consecutive_correct).toBe(3);
+      expect(harmonized.correct_count).toBe(replay.correct_count);
+      expect(harmonized.wrong_count).toBe(replay.wrong_count);
+      expect(harmonized.consecutive_correct).toBe(replay.consecutive_correct);
     });
 
     it('scales linearly when review count doubles from 100 to 200 per word', () => {

@@ -186,7 +186,7 @@ export class StudyService {
     `).all(wordId, mode) as { rating: ReviewRating; reviewed_at: string; mode: StudyMode }[];
 
     // Prepare counters
-    const isCorrect = rating === 'good' || rating === 'easy';
+    const isCorrect = rating !== 'again';
     const newReviewCount = state.review_count + 1;
     const newCorrectCount = state.correct_count + (isCorrect ? 1 : 0);
     const newWrongCount = state.wrong_count + (isCorrect ? 0 : 1);

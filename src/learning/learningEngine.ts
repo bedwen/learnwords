@@ -114,20 +114,30 @@ export class LearningEngine {
 
     let mastery = initialMastery;
     let intervalStep = initialIntervalStep;
-    let successfulCount = 0;
-    let consecutiveSuccessful = 0;
+    let masterySuccessfulCount = 0;
+    let masteryConsecutiveSuccessful = 0;
+    let correctCount = 0;
+    let consecutiveCorrect = 0;
     const distinctDays = new Set<string>();
 
     for (let i = 0; i < reviews.length; i++) {
       const rev = reviews[i];
       const rating = rev.rating;
-      const isSuccessful = rating === 'good' || rating === 'easy';
+      const isMasterySuccess = rating === 'good' || rating === 'easy';
+      const isRecalled = rating !== 'again';
 
-      if (isSuccessful) {
-        successfulCount++;
-        consecutiveSuccessful++;
+      if (isMasterySuccess) {
+        masterySuccessfulCount++;
+        masteryConsecutiveSuccessful++;
       } else {
-        consecutiveSuccessful = 0;
+        masteryConsecutiveSuccessful = 0;
+      }
+
+      if (isRecalled) {
+        correctCount++;
+        consecutiveCorrect++;
+      } else {
+        consecutiveCorrect = 0;
       }
 
       if (distinctDays.size < 3) {
@@ -144,8 +154,8 @@ export class LearningEngine {
         if (
           this.isMasteredState(
             intervalStep,
-            successfulCount,
-            consecutiveSuccessful,
+            masterySuccessfulCount,
+            masteryConsecutiveSuccessful,
             distinctDays.size
           )
         ) {
@@ -164,9 +174,9 @@ export class LearningEngine {
       next_review: this.computeNextReview(lastReviewed, intervalStep),
       last_reviewed: lastReviewed,
       review_count: reviews.length,
-      correct_count: successfulCount,
-      wrong_count: reviews.length - successfulCount,
-      consecutive_correct: consecutiveSuccessful,
+      correct_count: correctCount,
+      wrong_count: reviews.length - correctCount,
+      consecutive_correct: consecutiveCorrect,
     };
   }
 
