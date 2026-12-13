@@ -246,6 +246,8 @@ describe('Study active-session back guard & StudyLeaveSheet', () => {
     const studySource = readFileSync(resolve(process.cwd(), 'src/pages/Study.tsx'), 'utf-8');
     expect(studySource).not.toContain('min-h-[280px]');
     expect(studySource).toContain('data-testid="flashcard-direction-pill"');
+    expect(studySource).toContain('h-[100dvh] overflow-y-auto md:h-auto md:min-h-[calc(100vh-140px)]');
+    expect(studySource).toContain('const isMobilePinnedStage = queue.length > 0;');
     expect(studySource).toContain("type: 'switch-mode'");
     expect(studySource).toContain("type: 'switch-folder'");
     expect(studySource).toContain('await flushPendingReview();');
