@@ -79,6 +79,41 @@ export default {
           good: 'rgb(var(--recall-good) / <alpha-value>)',
           easy: 'rgb(var(--recall-easy) / <alpha-value>)',
         },
+        status: {
+          warning: 'rgb(var(--status-warning) / <alpha-value>)',
+        },
+        badge: {
+          stone: {
+            bg: 'rgb(var(--badge-stone-bg) / <alpha-value>)',
+            fg: 'rgb(var(--badge-stone-fg) / <alpha-value>)',
+            border: 'rgb(var(--badge-stone-border) / <alpha-value>)',
+          },
+          sand: {
+            bg: 'rgb(var(--badge-sand-bg) / <alpha-value>)',
+            fg: 'rgb(var(--badge-sand-fg) / <alpha-value>)',
+            border: 'rgb(var(--badge-sand-border) / <alpha-value>)',
+          },
+          slate: {
+            bg: 'rgb(var(--badge-slate-bg) / <alpha-value>)',
+            fg: 'rgb(var(--badge-slate-fg) / <alpha-value>)',
+            border: 'rgb(var(--badge-slate-border) / <alpha-value>)',
+          },
+          mist: {
+            bg: 'rgb(var(--badge-mist-bg) / <alpha-value>)',
+            fg: 'rgb(var(--badge-mist-fg) / <alpha-value>)',
+            border: 'rgb(var(--badge-mist-border) / <alpha-value>)',
+          },
+          sage: {
+            bg: 'rgb(var(--badge-sage-bg) / <alpha-value>)',
+            fg: 'rgb(var(--badge-sage-fg) / <alpha-value>)',
+            border: 'rgb(var(--badge-sage-border) / <alpha-value>)',
+          },
+          pine: {
+            bg: 'rgb(var(--badge-pine-bg) / <alpha-value>)',
+            fg: 'rgb(var(--badge-pine-fg) / <alpha-value>)',
+            border: 'rgb(var(--badge-pine-border) / <alpha-value>)',
+          },
+        },
       },
     },
   },

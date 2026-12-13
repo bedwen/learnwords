@@ -84,7 +84,7 @@ export function WordForm({ initialData, onSubmit, onCancel, preSelectedFolderIds
     <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-6 pb-5 flex flex-col gap-4">
         {error && (
-          <div className="p-3 bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300 rounded-lg text-sm">
+          <div className="p-3 bg-destructive/10 text-destructive border border-destructive/25 rounded-lg text-sm">
             {error}
           </div>
         )}

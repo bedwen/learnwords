@@ -840,7 +840,7 @@ export function Study({ folderId }: StudyProps = {}) {
                   </div>
 
                   {/* Subtle Tap Cue */}
-                  <div className="text-[11px] text-muted-foreground/75">
+                  <div className="text-[11px] text-muted-foreground">
                     Tap card to reveal
                   </div>
                 </div>

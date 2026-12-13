@@ -1,9 +1,9 @@
 import type { ToastItem, ToastType } from '../../context/ToastContext';
 
 const indicatorClass: Record<ToastType, string> = {
-  success: 'bg-emerald-500',
-  error: 'bg-rose-500',
-  info: 'bg-blue-500',
+  success: 'bg-recall-good',
+  error: 'bg-destructive',
+  info: 'bg-recall-easy',
 };
 
 interface ToastContainerProps {

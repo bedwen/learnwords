@@ -27,12 +27,40 @@
   --accent: 233 240 236;
   --accent-foreground: 36 66 56;
 
-  --destructive: 196 98 74;
+  --destructive: 164 72 50;
   --destructive-foreground: 255 255 255;
 
   --border: 228 223 213;
   --input: 228 223 213;
   --ring: 59 122 102;
+
+  /* Status & alert semantic tokens (WCAG AA >= 4.5:1 on tinted Warm Vellum surfaces) */
+  --status-warning: 143 94 24;
+
+  /* Calm tonal badge tokens for CEFR levels and mastery progression */
+  --badge-stone-bg: 244 241 234;
+  --badge-stone-fg: 68 64 58;
+  --badge-stone-border: 226 221 210;
+
+  --badge-sand-bg: 243 239 230;
+  --badge-sand-fg: 92 68 32;
+  --badge-sand-border: 221 212 194;
+
+  --badge-slate-bg: 234 239 237;
+  --badge-slate-fg: 47 62 59;
+  --badge-slate-border: 203 212 208;
+
+  --badge-mist-bg: 232 238 244;
+  --badge-mist-fg: 42 66 92;
+  --badge-mist-border: 198 211 224;
+
+  --badge-sage-bg: 228 237 231;
+  --badge-sage-fg: 30 63 50;
+  --badge-sage-border: 191 210 197;
+
+  --badge-pine-bg: 217 232 223;
+  --badge-pine-fg: 24 54 42;
+  --badge-pine-border: 166 196 178;
 
   /* SRS recall rating tokens (WCAG AA >= 4.5:1 on tinted Warm Vellum surfaces) */
   --recall-again: 164 72 50;
@@ -92,12 +120,40 @@
   --accent: 36 48 43;
   --accent-foreground: 167 212 195;
 
-  --destructive: 212 114 90;
+  --destructive: 226 132 108;
   --destructive-foreground: 20 23 22;
 
   --border: 46 52 49;
   --input: 46 52 49;
   --ring: 116 178 154;
+
+  /* Status & alert semantic tokens (WCAG AA >= 4.5:1 on tinted Nocturnal Slate surfaces) */
+  --status-warning: 218 160 84;
+
+  /* Calm tonal badge tokens for CEFR levels and mastery progression */
+  --badge-stone-bg: 42 44 41;
+  --badge-stone-fg: 212 208 200;
+  --badge-stone-border: 62 66 61;
+
+  --badge-sand-bg: 50 44 34;
+  --badge-sand-fg: 226 196 144;
+  --badge-sand-border: 78 68 50;
+
+  --badge-slate-bg: 35 45 43;
+  --badge-slate-fg: 184 208 202;
+  --badge-slate-border: 56 72 68;
+
+  --badge-mist-bg: 33 43 53;
+  --badge-mist-fg: 176 202 226;
+  --badge-mist-border: 54 70 86;
+
+  --badge-sage-bg: 32 48 40;
+  --badge-sage-fg: 166 212 188;
+  --badge-sage-border: 52 78 64;
+
+  --badge-pine-bg: 28 54 42;
+  --badge-pine-fg: 186 228 206;
+  --badge-pine-border: 48 92 72;
 
   /* SRS recall rating tokens (WCAG AA >= 4.5:1 on tinted Nocturnal Slate surfaces) */
   --recall-again: 226 132 108;
