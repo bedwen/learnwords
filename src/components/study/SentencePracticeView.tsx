@@ -57,6 +57,7 @@ export interface SentenceKeyContext {
   direction: SentencePracticeDirection;
   canShowMoreHints: boolean;
   isPracticeMode?: boolean;
+  shortcutsDisabled?: boolean;
 }
 
 export type SentenceKeyAction =
@@ -75,7 +76,7 @@ export function resolveSentenceKeyAction(
   e: SentenceKeyEventLike,
   ctx: SentenceKeyContext
 ): SentenceKeyAction {
-  if (!ctx.hasWord) return null;
+  if (ctx.shortcutsDisabled || !ctx.hasWord) return null;
 
   const isAltH =
     e.altKey &&
@@ -87,6 +88,7 @@ export function resolveSentenceKeyAction(
     isAltH &&
     !ctx.isRevealed &&
     ctx.direction === 'translation_to_sentence' &&
+    ctx.canShowMoreHints &&
     (!ctx.isTextInput || ctx.isPracticeTextarea)
   ) {
     return { type: 'hint', preventDefault: true };
@@ -141,6 +143,7 @@ interface SentencePracticeViewProps {
   onRefreshQueue: () => void;
   defaultRevealed?: boolean;
   restoreRevealedKey?: number;
+  shortcutsDisabled?: boolean;
   undoBar?: React.ReactNode;
 }
 
@@ -155,6 +158,7 @@ export function SentencePracticeView({
   onRefreshQueue,
   defaultRevealed = false,
   restoreRevealedKey = 0,
+  shortcutsDisabled = false,
   undoBar,
 }: SentencePracticeViewProps) {
   const [direction, setDirection] = useState<SentencePracticeDirection>(() => {
@@ -252,6 +256,8 @@ export function SentencePracticeView({
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (shortcutsDisabled) return;
+
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName ?? '';
       const isTextInput =
@@ -310,6 +316,7 @@ export function SentencePracticeView({
     hintSteps.length,
     isReDrill,
     sessionKind,
+    shortcutsDisabled,
   ]);
 
   const getWordFolderLabels = (word: WordWithState): string => {
@@ -526,7 +533,7 @@ export function SentencePracticeView({
                 <span>
                   Press <kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[11px] font-sans text-foreground">Enter</kbd> to check
                 </span>
-                {direction === 'translation_to_sentence' && (
+                {direction === 'translation_to_sentence' && hintLevel < hintSteps.length && (
                   <>
                     <span aria-hidden="true">·</span>
                     <span data-testid="desktop-hint-shortcut">

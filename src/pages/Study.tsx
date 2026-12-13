@@ -57,6 +57,18 @@ interface StudyProps {
   folderId?: string;
 }
 
+export function isInteractiveShortcutTarget(
+  target: { tagName?: string; closest?: (selector: string) => unknown } | null
+): boolean {
+  if (!target) return false;
+  const tag = target.tagName ?? '';
+  if (['BUTTON', 'A'].includes(tag)) return true;
+  return (
+    typeof target.closest === 'function' &&
+    Boolean(target.closest('button, a, [role="button"]'))
+  );
+}
+
 export function Study({ folderId }: StudyProps = {}) {
   const navigate = useNavigate();
   const toast = useToast();
@@ -443,7 +455,9 @@ export function Study({ folderId }: StudyProps = {}) {
 
       if (currentMode !== 'words') return;
 
-      if (e.code === 'Space' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const isInteractiveTarget = isInteractiveShortcutTarget(target);
+
+      if (e.code === 'Space' && !e.ctrlKey && !e.metaKey && !e.altKey && !isInteractiveTarget) {
         if (queue.length > 0 && !loading && !submitting) {
           e.preventDefault();
           setIsRevealed((prev) => !prev);
@@ -451,7 +465,7 @@ export function Study({ folderId }: StudyProps = {}) {
         return;
       }
 
-      if (e.key === 'Enter' && !['BUTTON', 'A'].includes(tag)) {
+      if (e.key === 'Enter' && !isInteractiveTarget) {
         if (!isRevealed && queue.length > 0 && !loading && !submitting) {
           e.preventDefault();
           setIsRevealed(true);
@@ -822,6 +836,7 @@ export function Study({ folderId }: StudyProps = {}) {
             isReDrill={isCurrentReDrill}
             sessionKind={sessionKind}
             canRequeue={canRequeueCurrent}
+            shortcutsDisabled={Boolean(editingWord || leaveConfirmOpen)}
             onReview={handleRating}
             onSwitchToFlashcards={toggleMode}
             onRefreshQueue={() => fetchQueue(false)}
@@ -1051,67 +1066,72 @@ export function Study({ folderId }: StudyProps = {}) {
                   </div>
 
                   {/* Scrollable Reveal Content */}
-                  <div className="flex-1 w-full min-h-0 overflow-y-auto overscroll-contain flex flex-col justify-center space-y-5 text-left py-1">
-                    {flashcardDirection === 'meaning_to_word' ? (
-                      <div className="text-center">
-                        <p
-                          data-testid="flashcard-back-answer"
-                          className="font-serif text-3xl sm:text-4xl font-medium tracking-tight text-foreground leading-tight break-words select-text"
-                        >
-                          {currentWord.word}
-                        </p>
-                        {currentWord.part_of_speech && (
-                          <p className="font-serif italic text-sm text-muted-foreground mt-1.5">
-                            {currentWord.part_of_speech}
+                  <div
+                    data-testid="flashcard-back-scroll"
+                    className="flex-1 w-full min-h-0 overflow-y-auto overscroll-contain flex flex-col text-left py-1"
+                  >
+                    <div className="my-auto space-y-5">
+                      {flashcardDirection === 'meaning_to_word' ? (
+                        <div className="text-center">
+                          <p
+                            data-testid="flashcard-back-answer"
+                            className="font-serif text-3xl sm:text-4xl font-medium tracking-tight text-foreground leading-tight break-words select-text"
+                          >
+                            {currentWord.word}
                           </p>
-                        )}
-                      </div>
-                    ) : (
-                      <div>
-                        <p
-                          data-testid="flashcard-back-answer"
-                          className="text-xl sm:text-2xl font-medium text-foreground leading-snug break-words text-center select-text"
-                        >
-                          {currentWord.meaning}
-                        </p>
-                      </div>
-                    )}
-
-                    {(currentWord.example_sentence || currentWord.example_translation) && (
-                      <div className="border-l-2 border-primary/35 pl-4 py-0.5 space-y-1.5">
-                        {currentWord.example_sentence && (
-                          <div className="flex items-start justify-between gap-2">
-                            <p className="font-serif italic text-sm sm:text-base text-foreground leading-relaxed select-text">
-                              &ldquo;{currentWord.example_sentence}&rdquo;
+                          {currentWord.part_of_speech && (
+                            <p className="font-serif italic text-sm text-muted-foreground mt-1.5">
+                              {currentWord.part_of_speech}
                             </p>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                speakText(currentWord.example_sentence || '', { lang: 'en-US' })
-                              }
-                              aria-label="Pronounce example sentence"
-                              title="Pronounce example sentence"
-                              data-testid="btn-speak-back-sentence"
-                              className="inline-flex items-center justify-center h-11 w-11 md:h-7 md:w-7 -mr-2 -mt-2 md:mr-0 md:mt-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors shrink-0 cursor-pointer touch-manipulation"
-                            >
-                              <Volume2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        )}
-                        {currentWord.example_translation && (
-                          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed select-text">
-                            {currentWord.example_translation}
+                          )}
+                        </div>
+                      ) : (
+                        <div>
+                          <p
+                            data-testid="flashcard-back-answer"
+                            className="text-xl sm:text-2xl font-medium text-foreground leading-snug break-words text-center select-text"
+                          >
+                            {currentWord.meaning}
                           </p>
-                        )}
-                      </div>
-                    )}
+                        </div>
+                      )}
 
-                    {currentWord.notes && (
-                      <div className="rounded-xl bg-secondary/50 px-3.5 py-2.5 text-xs text-muted-foreground leading-relaxed select-text">
-                        <span className="font-medium text-foreground">Note: </span>
-                        {currentWord.notes}
-                      </div>
-                    )}
+                      {(currentWord.example_sentence || currentWord.example_translation) && (
+                        <div className="border-l-2 border-primary/35 pl-4 py-0.5 space-y-1.5">
+                          {currentWord.example_sentence && (
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="font-serif italic text-sm sm:text-base text-foreground leading-relaxed select-text">
+                                &ldquo;{currentWord.example_sentence}&rdquo;
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  speakText(currentWord.example_sentence || '', { lang: 'en-US' })
+                                }
+                                aria-label="Pronounce example sentence"
+                                title="Pronounce example sentence"
+                                data-testid="btn-speak-back-sentence"
+                                className="inline-flex items-center justify-center h-11 w-11 md:h-7 md:w-7 -mr-2 -mt-2 md:mr-0 md:mt-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors shrink-0 cursor-pointer touch-manipulation"
+                              >
+                                <Volume2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          )}
+                          {currentWord.example_translation && (
+                            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed select-text">
+                              {currentWord.example_translation}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      {currentWord.notes && (
+                        <div className="rounded-xl bg-secondary/50 px-3.5 py-2.5 text-xs text-muted-foreground leading-relaxed select-text">
+                          <span className="font-medium text-foreground">Note: </span>
+                          {currentWord.notes}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
