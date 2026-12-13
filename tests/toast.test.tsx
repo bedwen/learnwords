@@ -27,9 +27,9 @@ describe('ToastContainer', () => {
     expect(html).toContain('Word added.');
     expect(html).toContain('Failed to delete word.');
     expect(html).toContain('Heads up.');
-    expect(html).toContain('bg-emerald-500');
-    expect(html).toContain('bg-rose-500');
-    expect(html).toContain('bg-blue-500');
+    expect(html).toContain('bg-recall-good');
+    expect(html).toContain('bg-destructive');
+    expect(html).toContain('bg-recall-easy');
     expect(html).toContain('role="alert"');
     expect(html.match(/aria-label="Dismiss notification"/g)).toHaveLength(3);
   });

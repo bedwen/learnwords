@@ -710,7 +710,7 @@ export function DataManagement() {
                       <code className="text-foreground font-mono">npm run dev:lan</code> and connect both devices to the same Wi-Fi network (for example,{' '}
                       <code className="text-primary font-mono font-medium">192.168.1.100:3001</code>).
                     </p>
-                    <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-amber-700 dark:text-amber-300">
+                    <div className="flex items-start gap-2 rounded-lg border border-status-warning/30 bg-status-warning/10 p-2.5 text-status-warning">
                       <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
                       <span>
                         <strong>Trusted networks only:</strong> Wi-Fi sync runs over local HTTP without TLS. Only enable LAN mode and share your pairing code on private, trusted Wi-Fi networks.
