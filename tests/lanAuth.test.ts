@@ -463,5 +463,52 @@ describe('LAN Pairing Token & Route Restrictions', () => {
       });
       expect(newTokenRes.status).toBe(200);
     });
+
+    it('rate-limits excessive non-loopback authorization attempts with HTTP 429 while exempting loopback', async () => {
+      const lanIp = getLanIpAddress();
+      if (!lanIp) {
+        return;
+      }
+
+      const limitedApp = createApp({
+        tokenManager,
+        lanRateLimit: { windowMs: 60_000, limit: 3 },
+      });
+
+      let limitedServer!: Server;
+      let limitedPort!: number;
+      await new Promise<void>((resolve) => {
+        limitedServer = limitedApp.listen(0, '0.0.0.0', () => {
+          limitedPort = (limitedServer.address() as AddressInfo).port;
+          resolve();
+        });
+      });
+
+      try {
+        // First 3 non-loopback unauthorized requests hit auth guard -> 401
+        for (let i = 0; i < 3; i++) {
+          const res = await fetch(`http://${lanIp}:${limitedPort}/api/sync/bundle`, {
+            headers: { Authorization: `Bearer ${'0'.repeat(64)}` },
+          });
+          expect(res.status).toBe(401);
+        }
+
+        // 4th non-loopback request is rejected by rate limiter -> 429
+        const throttled = await fetch(`http://${lanIp}:${limitedPort}/api/sync/bundle`, {
+          headers: { Authorization: `Bearer ${'0'.repeat(64)}` },
+        });
+        expect(throttled.status).toBe(429);
+        const body = await throttled.json();
+        expect(body.error).toMatch(/too many requests/i);
+
+        // Loopback desktop requests remain unaffected by the non-loopback rate limiter
+        for (let i = 0; i < 5; i++) {
+          const localRes = await fetch(`http://127.0.0.1:${limitedPort}/api/health`);
+          expect(localRes.status).toBe(200);
+        }
+      } finally {
+        await new Promise<void>((resolve) => limitedServer.close(() => resolve()));
+      }
+    });
   });
 });

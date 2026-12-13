@@ -2,6 +2,7 @@ import os from 'os';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
+import { rateLimit } from 'express-rate-limit';
 
 import wordsRouter from './routes/words';
 import studyRouter from './routes/study';
@@ -12,6 +13,7 @@ import { createSyncRouter } from './routes/sync';
 import {
   createLanAuthMiddleware,
   createLanTokenManager,
+  isLoopbackAddress,
   type LanTokenManager,
 } from './lanAuth';
 
@@ -110,11 +112,23 @@ function jsonBodyParser(req: Request, res: Response, next: NextFunction): void {
 export interface CreateAppOptions {
   tokenManager?: LanTokenManager;
   port?: number;
+  lanRateLimit?: {
+    windowMs?: number;
+    limit?: number;
+  };
 }
 
 export function createApp(options: CreateAppOptions = {}): express.Express {
   const app = express();
   const tokenManager = options.tokenManager ?? createLanTokenManager();
+  const lanRateLimiter = rateLimit({
+    windowMs: options.lanRateLimit?.windowMs ?? 15 * 60 * 1000,
+    limit: options.lanRateLimit?.limit ?? 100,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: (req) => isLoopbackAddress(req.socket?.remoteAddress),
+    message: { error: 'Too many requests, please try again later' },
+  });
 
   app.disable('x-powered-by');
   app.use(securityHeaders);
@@ -124,6 +138,7 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
       origin: (origin, callback) => callback(null, isAllowedOrigin(origin)),
     })
   );
+  app.use(lanRateLimiter);
   app.use(createLanAuthMiddleware(tokenManager));
   app.use(jsonBodyParser);
 
