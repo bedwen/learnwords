@@ -64,6 +64,7 @@ export function Words() {
   const cachedFolders = getCached<FolderListResponse>('folders_list');
   const [folders, setFolders] = useState<Folder[]>(cachedFolders ? cachedFolders.folders : []);
   const [ungroupedCount, setUngroupedCount] = useState(cachedFolders ? cachedFolders.ungroupedCount : 0);
+  const [totalWordCount, setTotalWordCount] = useState(cachedFolders?.totalWordCount ?? 0);
   const [trashCount, setTrashCount] = useState(0);
   const [foldersLoading, setFoldersLoading] = useState(!cachedFolders);
 
@@ -79,6 +80,7 @@ export function Words() {
   // Filters (Layer 2)
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [shouldFocusSearch, setShouldFocusSearch] = useState(false);
   const [level, setLevel] = useState(validInitialLevel);
   const [status, setStatus] = useState('');
 
@@ -137,6 +139,7 @@ export function Words() {
       ]);
       setFolders(foldersData.folders);
       setUngroupedCount(foldersData.ungroupedCount);
+      setTotalWordCount(foldersData.totalWordCount ?? 0);
       setTrashCount(trashData.count);
       setCached('folders_list', foldersData);
     } catch (err) {
@@ -218,6 +221,21 @@ export function Words() {
     setActiveFolderName(folderName);
     setSearch('');
     setDebouncedSearch('');
+    setShouldFocusSearch(false);
+    setLevel('');
+    setStatus('');
+    clearSelection();
+  };
+
+  const handleGlobalSearch = (query: string) => {
+    if (searchParams.has('level')) {
+      setSearchParams({}, { replace: true });
+    }
+    setActiveFolderId('all');
+    setActiveFolderName('All Words');
+    setSearch(query);
+    setDebouncedSearch(query);
+    setShouldFocusSearch(true);
     setLevel('');
     setStatus('');
     clearSelection();
@@ -229,7 +247,11 @@ export function Words() {
     }
     setActiveFolderId(null);
     setActiveFolderName('');
+    setSearch('');
+    setDebouncedSearch('');
+    setShouldFocusSearch(false);
     setLevel('');
+    setStatus('');
     setWords([]);
     clearSelection();
     fetchFolders();
@@ -522,10 +544,12 @@ export function Words() {
         /* Layer 1: Folder Grid */
         <FolderGrid
           folders={folders}
+          totalWordCount={totalWordCount}
           ungroupedCount={ungroupedCount}
           trashCount={trashCount}
           loading={foldersLoading}
           onOpenFolder={openFolder}
+          onGlobalSearch={handleGlobalSearch}
           onNewFolder={handleCreateFolderClick}
           onAddWord={handleAddWordClick}
           onEditFolder={handleEditFolderClick}
@@ -604,6 +628,8 @@ export function Words() {
             onLevelChange={setLevel}
             status={status}
             onStatusChange={setStatus}
+            autoFocusSearch={shouldFocusSearch}
+            onSearchFocused={() => setShouldFocusSearch(false)}
           />
 
           {/* Word Table */}
@@ -644,6 +670,7 @@ export function Words() {
         isOpen={isWordFormOpen}
         onClose={() => setIsWordFormOpen(false)}
         title={editingWord ? 'Edit Word' : 'Add Word'}
+        scrollable={false}
       >
         <WordForm
           initialData={editingWord}

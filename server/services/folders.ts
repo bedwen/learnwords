@@ -16,6 +16,7 @@ export interface FolderRow {
 export interface FolderListResult {
   folders: FolderRow[];
   ungroupedCount: number;
+  totalWordCount: number;
 }
 
 const WORD_ID_CHUNK_SIZE = 900;
@@ -56,9 +57,15 @@ export class FolderService {
       )
     `).get() as { count: number };
 
+    const totalRow = db.prepare(`
+      SELECT COUNT(*) as count FROM words
+      WHERE deleted_at IS NULL
+    `).get() as { count: number };
+
     return {
       folders,
       ungroupedCount: ungroupedRow.count,
+      totalWordCount: totalRow.count,
     };
   }
 

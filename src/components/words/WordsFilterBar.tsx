@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Search, X } from 'lucide-react';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
@@ -11,6 +11,8 @@ interface WordsFilterBarProps {
   onLevelChange: (value: string) => void;
   status: string;
   onStatusChange: (value: string) => void;
+  autoFocusSearch?: boolean;
+  onSearchFocused?: () => void;
 }
 
 export function WordsFilterBar({
@@ -20,8 +22,25 @@ export function WordsFilterBar({
   onLevelChange,
   status,
   onStatusChange,
+  autoFocusSearch = false,
+  onSearchFocused,
 }: WordsFilterBarProps) {
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const hasActiveFilters = Boolean(search || level || status);
+
+  useEffect(() => {
+    if (autoFocusSearch && searchInputRef.current) {
+      const el = searchInputRef.current;
+      el.focus();
+      const len = el.value.length;
+      try {
+        el.setSelectionRange(len, len);
+      } catch {
+        // Ignore selection errors on unsupported input types
+      }
+      onSearchFocused?.();
+    }
+  }, [autoFocusSearch, onSearchFocused]);
 
   const handleClearFilters = () => {
     onSearchChange('');
@@ -34,6 +53,7 @@ export function WordsFilterBar({
       <div className="flex flex-col sm:flex-row items-center gap-3">
         <div className="flex-1 w-full relative">
           <Input
+            ref={searchInputRef}
             placeholder="Search words, meanings, or notes..."
             value={search}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => onSearchChange(e.target.value)}

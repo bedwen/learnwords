@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Pencil, FolderMinus, Trash2, BookOpen, RotateCcw } from 'lucide-react';
+import { Pencil, FolderMinus, Trash2, BookOpen, RotateCcw, MessageSquareText } from 'lucide-react';
 import { WordWithState } from '../../types';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -30,6 +30,12 @@ interface WordsTableProps {
 
 const checkboxClass =
   'h-4 w-4 rounded border-input bg-card text-primary focus:ring-ring focus:ring-2 cursor-pointer align-middle transition-colors';
+
+export function isSentencePracticeReady(
+  word: Pick<WordWithState, 'example_sentence' | 'example_translation'>
+): boolean {
+  return Boolean(word.example_sentence?.trim() && word.example_translation?.trim());
+}
 
 export function WordsTable({
   words,
@@ -114,6 +120,7 @@ export function WordsTable({
                 {words.map((word) => {
                   const isSelected = selectedWordIds.has(word.id);
                   const statusLabel = getStatusLabel(word.learning_state.mastery);
+                  const sentenceReady = isSentencePracticeReady(word);
 
                   return (
                     <TableRow
@@ -133,11 +140,22 @@ export function WordsTable({
                         />
                       </TableCell>
                       <TableCell className="px-5 py-3.5">
-                        <div className="flex items-baseline gap-2">
-                          <span className="font-serif text-base font-medium text-foreground select-text">{word.word}</span>
-                          {word.part_of_speech && (
-                            <span className="font-serif text-xs text-muted-foreground italic">
-                              {word.part_of_speech}
+                        <div className="flex flex-col gap-0.5">
+                          <div className="flex items-baseline gap-2">
+                            <span className="font-serif text-base font-medium text-foreground select-text">{word.word}</span>
+                            {word.part_of_speech && (
+                              <span className="font-serif text-xs text-muted-foreground italic">
+                                {word.part_of_speech}
+                              </span>
+                            )}
+                          </div>
+                          {sentenceReady && (
+                            <span
+                              className="inline-flex items-center gap-1 text-[11px] text-primary/80 dark:text-primary/85 font-normal"
+                              title="Ready for Sentence Practice"
+                            >
+                              <MessageSquareText className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              <span>Sentence ready</span>
                             </span>
                           )}
                         </div>
@@ -235,20 +253,25 @@ export function WordsTable({
 
           {/* Mobile Dictionary Entry List (<md:) */}
           <div className="md:hidden divide-y divide-border">
-            <div className="px-4 py-3 bg-secondary/35 flex items-center justify-between text-xs text-muted-foreground">
-              <label className="flex items-center gap-3 cursor-pointer font-medium text-foreground">
-                <input
-                  id="mobile-words-select-all"
-                  type="checkbox"
-                  className={checkboxClass}
-                  checked={allSelected}
-                  onChange={onToggleSelectAll}
-                  aria-label="Select all words"
-                />
+            <div className="px-1 py-1 bg-secondary/35 flex items-center justify-between text-xs text-muted-foreground">
+              <label
+                htmlFor="mobile-words-select-all"
+                className="inline-flex items-center min-h-[44px] min-w-[44px] pr-2 cursor-pointer font-medium text-foreground touch-manipulation"
+              >
+                <span className="inline-flex items-center justify-center w-11 h-11 shrink-0">
+                  <input
+                    id="mobile-words-select-all"
+                    type="checkbox"
+                    className={checkboxClass}
+                    checked={allSelected}
+                    onChange={onToggleSelectAll}
+                    aria-label="Select all words"
+                  />
+                </span>
                 <span className="tabular-nums">Select All ({words.length})</span>
               </label>
               {selectedWordIds.size > 0 && (
-                <span className="font-semibold text-primary tabular-nums">
+                <span className="pr-2 font-semibold text-primary tabular-nums">
                   {selectedWordIds.size} selected
                 </span>
               )}
@@ -256,25 +279,31 @@ export function WordsTable({
             {words.map((word) => {
               const isSelected = selectedWordIds.has(word.id);
               const statusLabel = getStatusLabel(word.learning_state.mastery);
+              const sentenceReady = isSentencePracticeReady(word);
 
               return (
                 <div
                   key={word.id}
-                  className={`p-4 space-y-2.5 transition-colors ${
+                  className={`p-4 space-y-2 transition-colors ${
                     isSelected ? 'bg-secondary/60' : ''
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-start gap-3 min-w-0">
-                      <input
-                        id={`mobile-word-select-${word.id}`}
-                        type="checkbox"
-                        className={`${checkboxClass} mt-1`}
-                        checked={isSelected}
-                        onChange={() => onToggleSelect(word.id)}
-                        aria-label={`Select ${word.word}`}
-                      />
-                      <div className="flex items-baseline gap-1.5 flex-wrap min-w-0">
+                    <div className="flex items-start gap-1 min-w-0">
+                      <label
+                        htmlFor={`mobile-word-select-${word.id}`}
+                        className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] -ml-3 -mt-2 shrink-0 cursor-pointer touch-manipulation"
+                      >
+                        <input
+                          id={`mobile-word-select-${word.id}`}
+                          type="checkbox"
+                          className={checkboxClass}
+                          checked={isSelected}
+                          onChange={() => onToggleSelect(word.id)}
+                          aria-label={`Select ${word.word}`}
+                        />
+                      </label>
+                      <div className="flex items-baseline gap-1.5 flex-wrap min-w-0 pt-0.5">
                         <span className="font-serif font-medium text-lg text-foreground break-words leading-snug select-text">
                           {word.word}
                         </span>
@@ -285,7 +314,7 @@ export function WordsTable({
                         )}
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+                    <div className="flex items-center gap-1.5 shrink-0 pt-1">
                       <Badge variant={word.level} className="font-semibold text-[11px] px-2 py-0">
                         {word.level}
                       </Badge>
@@ -301,11 +330,23 @@ export function WordsTable({
                     </div>
                   </div>
 
-                  <p className="text-sm text-foreground/85 leading-relaxed pl-7 break-words select-text">
+                  <p className="text-sm text-foreground/85 leading-relaxed pl-9 break-words select-text">
                     {word.meaning}
                   </p>
 
-                  <div className="flex items-center justify-end gap-1 pt-1.5 border-t border-border/50 pl-7">
+                  {sentenceReady && (
+                    <div className="pl-9">
+                      <span
+                        className="inline-flex items-center gap-1 text-[11px] text-primary/80 dark:text-primary/85"
+                        title="Ready for Sentence Practice"
+                      >
+                        <MessageSquareText className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>Sentence ready</span>
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-end gap-1 pt-1.5 border-t border-border/50 pl-9">
                     {isTrash ? (
                       <>
                         <Button

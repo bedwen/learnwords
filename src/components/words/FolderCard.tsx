@@ -1,7 +1,38 @@
 import React from 'react';
-import { Folder as FolderIcon, Pencil, Trash2, FolderArchive } from 'lucide-react';
+import { Folder as FolderIcon, Pencil, Trash2, FolderArchive, BookOpen } from 'lucide-react';
 import { Folder } from '../../types';
 import { Card } from '../ui/Card';
+
+interface AllWordsCardProps {
+  count: number;
+  onClick: () => void;
+}
+
+export function AllWordsCard({ count, onClick }: AllWordsCardProps) {
+  return (
+    <Card
+      onClick={onClick}
+      className="group relative border-border bg-card p-5 text-left transition-colors duration-150 hover:border-primary/45 cursor-pointer overflow-hidden touch-manipulation"
+    >
+      {/* Botanical primary accent strip */}
+      <div className="absolute left-0 top-3.5 bottom-3.5 w-1 rounded-r-full bg-primary" />
+
+      <div className="pl-2.5 flex items-center gap-3.5 min-w-0">
+        <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-border/60 bg-accent text-primary">
+          <BookOpen className="h-5 w-5" />
+        </div>
+        <div className="min-w-0 space-y-0.5">
+          <h3 className="font-serif text-base font-medium text-foreground tracking-tight">
+            All Words
+          </h3>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {count.toLocaleString()} {count === 1 ? 'word' : 'words'}
+          </p>
+        </div>
+      </div>
+    </Card>
+  );
+}
 
 interface FolderCardProps {
   folder: Folder;

@@ -295,6 +295,22 @@ describe('LocalRepository & Autonomous Client-Side Storage', () => {
 
       const folderList = await repo.getFolders();
       expect(folderList.ungroupedCount).toBe(1);
+      expect(folderList.totalWordCount).toBe(1);
+    });
+
+    it('returns deduplicated totalWordCount in getFolders across multi-folder and soft-deleted words', async () => {
+      const folder1 = await repo.createFolder('Folder 1', '#224033');
+      const folder2 = await repo.createFolder('Folder 2', '#5C6B62');
+
+      await repo.createWord({ word: 'alpha', meaning: 'first', level: 'A1', folderIds: [folder1.id] });
+      await repo.createWord({ word: 'beta', meaning: 'second', level: 'A2', folderIds: [folder1.id, folder2.id] });
+      await repo.createWord({ word: 'gamma', meaning: 'third', level: 'B1' });
+      const deletedWord = await repo.createWord({ word: 'delta', meaning: 'fourth', level: 'B2', folderIds: [folder2.id] });
+      await repo.deleteWord(deletedWord.id);
+
+      const folderList = await repo.getFolders();
+      expect(folderList.totalWordCount).toBe(3);
+      expect(folderList.ungroupedCount).toBe(1);
     });
   });
 

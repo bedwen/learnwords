@@ -815,6 +815,7 @@ export class LocalRepository {
     return {
       folders,
       ungroupedCount,
+      totalWordCount: activeWords.length,
     };
   }
 
