@@ -78,6 +78,19 @@ export function countActiveReDrills(
 }
 
 /**
+ * Returns true only while a study session is actively in progress with at least
+ * one recorded review or active re-drill remaining in a non-empty queue.
+ */
+export function hasActiveStudyProgress(
+  queue: WordWithState[],
+  sessionReviews: SessionReviewItem[],
+  reDrillCounts: Record<string, number>
+): boolean {
+  if (queue.length === 0) return false;
+  return sessionReviews.length > 0 || countActiveReDrills(queue, reDrillCounts) > 0;
+}
+
+/**
  * Computes the next in-session queue, re-drill tracking map, session review log,
  * and missed-words collection for a single rating action.
  *

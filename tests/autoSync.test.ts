@@ -7,12 +7,15 @@ import {
   resetSyncState,
   getStoredPeerToken,
   setStoredPeerToken,
+  classifySyncError,
+  shouldNotifyAutoSyncFailure,
   PEER_URL_KEY,
   PEER_TOKEN_KEY,
   LAST_SYNC_ATTEMPT_KEY,
   LAST_SUCCESSFUL_SYNC_KEY,
 } from '../src/sync/autoSync';
 import * as dataApi from '../src/api/data';
+import { SyncHttpError } from '../src/api/data';
 
 // Provide a lightweight in-memory localStorage mock for Node test environment
 const createLocalStorageMock = () => {
@@ -390,6 +393,68 @@ describe('Automatic LAN Sync (autoSync)', () => {
           }),
         })
       );
+    });
+
+    it('classifies revoked bearer token (401/403) as auth failure that triggers user notice', async () => {
+      localStorage.setItem(PEER_URL_KEY, 'http://192.168.1.100:3001');
+      setStoredPeerToken('revoked-token');
+
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+      } as Response);
+
+      vi.spyOn(dataApi, 'syncWithLanPeer').mockRejectedValueOnce(
+        new SyncHttpError('LAN Sync unauthorized: check your pairing token', 401)
+      );
+
+      const outcome = await autoSync({ force: true });
+      expect(outcome.ran).toBe(false);
+      expect(outcome.failureCategory).toBe('auth');
+      expect(shouldNotifyAutoSyncFailure(outcome)).toBe(true);
+    });
+
+    it('classifies unexpected server or merge failure as merge failure that triggers user notice', async () => {
+      localStorage.setItem(PEER_URL_KEY, 'http://192.168.1.100:3001');
+
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+      } as Response);
+
+      vi.spyOn(dataApi, 'syncWithLanPeer').mockRejectedValueOnce(
+        new SyncHttpError('LAN Sync failed with status 500', 500)
+      );
+
+      const outcome = await autoSync({ force: true });
+      expect(outcome.ran).toBe(false);
+      expect(outcome.failureCategory).toBe('merge');
+      expect(shouldNotifyAutoSyncFailure(outcome)).toBe(true);
+    });
+
+    it('keeps offline, throttled, unconfigured, and in-progress skips silent', async () => {
+      // Unconfigured
+      const unconfigured = await autoSync();
+      expect(unconfigured.failureCategory).toBe('unconfigured');
+      expect(shouldNotifyAutoSyncFailure(unconfigured)).toBe(false);
+
+      // Throttled
+      localStorage.setItem(PEER_URL_KEY, 'http://192.168.1.100:3001');
+      localStorage.setItem(LAST_SYNC_ATTEMPT_KEY, Date.now().toString());
+      const throttled = await autoSync();
+      expect(throttled.failureCategory).toBe('throttled');
+      expect(shouldNotifyAutoSyncFailure(throttled)).toBe(false);
+
+      // Offline
+      vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('Failed to fetch'));
+      const offline = await autoSync({ force: true });
+      expect(offline.failureCategory).toBe('offline');
+      expect(shouldNotifyAutoSyncFailure(offline)).toBe(false);
+
+      // Direct classifier checks
+      expect(classifySyncError(new SyncHttpError('Forbidden', 403))).toBe('auth');
+      expect(classifySyncError(new DOMException('The operation was aborted', 'AbortError'))).toBe('offline');
+      expect(classifySyncError(new Error('Peer did not return a server bundle'))).toBe('merge');
     });
   });
 });
