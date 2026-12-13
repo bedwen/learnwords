@@ -628,6 +628,7 @@ export function Words() {
             onLevelChange={setLevel}
             status={status}
             onStatusChange={setStatus}
+            hideStatusFilter={isTrash}
             autoFocusSearch={shouldFocusSearch}
             onSearchFocused={() => setShouldFocusSearch(false)}
           />

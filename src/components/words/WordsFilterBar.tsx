@@ -11,6 +11,7 @@ interface WordsFilterBarProps {
   onLevelChange: (value: string) => void;
   status: string;
   onStatusChange: (value: string) => void;
+  hideStatusFilter?: boolean;
   autoFocusSearch?: boolean;
   onSearchFocused?: () => void;
 }
@@ -22,11 +23,12 @@ export function WordsFilterBar({
   onLevelChange,
   status,
   onStatusChange,
+  hideStatusFilter = false,
   autoFocusSearch = false,
   onSearchFocused,
 }: WordsFilterBarProps) {
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const hasActiveFilters = Boolean(search || level || status);
+  const hasActiveFilters = Boolean(search || level || (!hideStatusFilter && status));
 
   useEffect(() => {
     if (autoFocusSearch && searchInputRef.current) {
@@ -62,7 +64,7 @@ export function WordsFilterBar({
         </div>
 
         <div className="flex items-center gap-3 w-full sm:w-auto">
-          <div className="w-1/2 sm:w-40">
+          <div className={hideStatusFilter ? 'w-full sm:w-40' : 'w-1/2 sm:w-40'}>
             <Select
               options={[
                 { value: '', label: 'All Levels' },
@@ -78,20 +80,22 @@ export function WordsFilterBar({
             />
           </div>
 
-          <div className="w-1/2 sm:w-40">
-            <Select
-              options={[
-                { value: '', label: 'All Statuses' },
-                { value: 'New', label: 'New' },
-                { value: 'Learning', label: 'Learning' },
-                { value: 'Familiar', label: 'Familiar' },
-                { value: 'Strong', label: 'Strong' },
-                { value: 'Mastered', label: 'Mastered' },
-              ]}
-              value={status}
-              onChange={(e: React.ChangeEvent<HTMLSelectElement>) => onStatusChange(e.target.value)}
-            />
-          </div>
+          {!hideStatusFilter && (
+            <div className="w-1/2 sm:w-40">
+              <Select
+                options={[
+                  { value: '', label: 'All Statuses' },
+                  { value: 'New', label: 'New' },
+                  { value: 'Learning', label: 'Learning' },
+                  { value: 'Familiar', label: 'Familiar' },
+                  { value: 'Strong', label: 'Strong' },
+                  { value: 'Mastered', label: 'Mastered' },
+                ]}
+                value={status}
+                onChange={(e: React.ChangeEvent<HTMLSelectElement>) => onStatusChange(e.target.value)}
+              />
+            </div>
+          )}
 
           {hasActiveFilters && (
             <Button
