@@ -1,0 +1,343 @@
+import { describe, it, expect, vi } from 'vitest';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import {
+  diffSentenceWords,
+  containsTargetWord,
+  normalizeWordToken,
+} from '../src/learning/sentenceDiff';
+import {
+  maskTargetWord,
+  buildSentenceHints,
+  getNextHintButtonLabel,
+} from '../src/learning/sentenceHints';
+import {
+  SentencePracticeView,
+  resolveSentenceKeyAction,
+} from '../src/components/study/SentencePracticeView';
+import type { WordWithState } from '../src/types';
+
+function makeWord(overrides: Partial<WordWithState> = {}): WordWithState {
+  return {
+    id: 'w-lucid',
+    word: 'lucid',
+    meaning: 'Expressed clearly; easy to understand.',
+    level: 'B2',
+    part_of_speech: 'adjective',
+    example_sentence: 'She wrote a lucid account of the experiment.',
+    example_translation: 'Escribió un relato lúcido del experimento.',
+    notes: null,
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: 1,
+    sync_id: 'sync-lucid',
+    deleted_at: null,
+    learning_state: {
+      id: 'ls-lucid',
+      word_id: 'w-lucid',
+      mastery: 0,
+      interval_step: 0,
+      next_review: '2026-01-01T00:00:00.000Z',
+      last_reviewed: null,
+      review_count: 0,
+      correct_count: 0,
+      wrong_count: 0,
+      consecutive_correct: 0,
+    },
+    ...overrides,
+  };
+}
+
+describe('sentenceDiff: word-level diff & target word verification', () => {
+  it('normalizes case, surrounding punctuation, and curly apostrophes', () => {
+    expect(normalizeWordToken('Lucid.')).toBe('lucid');
+    expect(normalizeWordToken('“experiment,”')).toBe('experiment');
+    expect(normalizeWordToken('don’t!')).toBe("don't");
+    expect(normalizeWordToken('lúcido.')).toBe('lúcido');
+  });
+
+  it('marks substituted word as missing in reference and extra in answer', () => {
+    const diff = diffSentenceWords(
+      'She wrote a lucid account of the experiment.',
+      'She wrote a clear account of the experiment.'
+    );
+
+    expect(diff.referenceSpans.filter((s) => s.status === 'missing')).toEqual([
+      { text: 'lucid', status: 'missing' },
+    ]);
+    expect(diff.answerSpans.filter((s) => s.status === 'extra')).toEqual([
+      { text: 'clear', status: 'extra' },
+    ]);
+    expect(diff.referenceSpans.filter((s) => s.status === 'matched')).toHaveLength(7);
+    expect(diff.answerSpans.filter((s) => s.status === 'matched')).toHaveLength(7);
+  });
+
+  it('does not penalize capitalization or trailing punctuation differences', () => {
+    const diff = diffSentenceWords(
+      'She wrote a lucid account of the experiment.',
+      'she wrote a lucid account of the experiment'
+    );
+
+    expect(diff.referenceSpans.every((s) => s.status === 'matched')).toBe(true);
+    expect(diff.answerSpans.every((s) => s.status === 'matched')).toBe(true);
+  });
+
+  it('handles missing words, extra words, and empty strings cleanly', () => {
+    const partial = diffSentenceWords(
+      'The human spirit is incredibly resilient.',
+      'The spirit is very resilient!'
+    );
+
+    expect(partial.referenceSpans.filter((s) => s.status === 'missing').map((s) => s.text)).toEqual([
+      'human',
+      'incredibly',
+    ]);
+    expect(partial.answerSpans.filter((s) => s.status === 'extra').map((s) => s.text)).toEqual([
+      'very',
+    ]);
+
+    const emptyAns = diffSentenceWords('Hello world.', '   ');
+    expect(emptyAns.answerSpans).toEqual([]);
+    expect(emptyAns.referenceSpans.every((s) => s.status === 'missing')).toBe(true);
+
+    const emptyBoth = diffSentenceWords('', '');
+    expect(emptyBoth.referenceSpans).toEqual([]);
+    expect(emptyBoth.answerSpans).toEqual([]);
+  });
+
+  it('detects target word case-insensitively on word boundaries without substring false positives', () => {
+    expect(containsTargetWord('She wrote a LUCID account.', 'lucid')).toBe(true);
+    expect(containsTargetWord('Her explanation was lucid, concise, and direct.', 'lucid')).toBe(true);
+    expect(containsTargetWord('She wrote a clear account.', 'lucid')).toBe(false);
+    // Substring must not match
+    expect(containsTargetWord('He started the party early.', 'art')).toBe(false);
+    // Multi-word phrasal verb
+    expect(containsTargetWord('Never give up on your goals!', 'give up')).toBe(true);
+    expect(containsTargetWord('Never give it up!', 'give up')).toBe(false);
+    // Empty inputs
+    expect(containsTargetWord('', 'lucid')).toBe(false);
+    expect(containsTargetWord('She wrote a lucid account.', '')).toBe(false);
+  });
+});
+
+describe('sentenceHints: adaptive hint ladder', () => {
+  it('masks target words with first and last letter cues', () => {
+    expect(maskTargetWord('lucid')).toBe('l _ _ _ d');
+    expect(maskTargetWord('apt')).toBe('a _ t');
+    expect(maskTargetWord('up')).toBe('u _');
+    expect(maskTargetWord('a')).toBe('_');
+    expect(maskTargetWord('give up')).toBe('g _ _ e  u _');
+    expect(maskTargetWord('   ')).toBe('');
+  });
+
+  it('builds 3-step ladder when part_of_speech is present', () => {
+    const steps = buildSentenceHints({ word: 'lucid', part_of_speech: 'adjective' });
+    expect(steps).toEqual([
+      { kind: 'part_of_speech', value: 'adjective' },
+      { kind: 'masked_word', value: 'l _ _ _ d' },
+      { kind: 'target_word', value: 'lucid' },
+    ]);
+
+    expect(getNextHintButtonLabel(steps, 0)).toBe('Show hint');
+    expect(getNextHintButtonLabel(steps, 1)).toBe('Show letter cue');
+    expect(getNextHintButtonLabel(steps, 2)).toBe('Show target word');
+    expect(getNextHintButtonLabel(steps, 3)).toBeNull();
+  });
+
+  it('omits part_of_speech step when null, undefined, or whitespace-only', () => {
+    for (const pos of [null, undefined, '', '   ']) {
+      const steps = buildSentenceHints({ word: 'lucid', part_of_speech: pos });
+      expect(steps).toEqual([
+        { kind: 'masked_word', value: 'l _ _ _ d' },
+        { kind: 'target_word', value: 'lucid' },
+      ]);
+      expect(getNextHintButtonLabel(steps, 0)).toBe('Show hint');
+      expect(getNextHintButtonLabel(steps, 1)).toBe('Show target word');
+      expect(getNextHintButtonLabel(steps, 2)).toBeNull();
+    }
+  });
+});
+
+describe('resolveSentenceKeyAction: keyboard modifier guards & hint shortcuts', () => {
+  const revealedCtx = {
+    isTextInput: false,
+    isPracticeTextarea: false,
+    isRevealed: true,
+    submitting: false,
+    hasWord: true,
+    direction: 'translation_to_sentence' as const,
+    canShowMoreHints: false,
+  };
+
+  it('ignores rating keys 1-4 when Ctrl, Meta/Cmd, or Alt modifiers are active', () => {
+    for (const key of ['1', '2', '3', '4']) {
+      expect(
+        resolveSentenceKeyAction(
+          { key, ctrlKey: true, metaKey: false, altKey: false },
+          revealedCtx
+        )
+      ).toBeNull();
+      expect(
+        resolveSentenceKeyAction(
+          { key, ctrlKey: false, metaKey: true, altKey: false },
+          revealedCtx
+        )
+      ).toBeNull();
+      expect(
+        resolveSentenceKeyAction(
+          { key, ctrlKey: false, metaKey: false, altKey: true },
+          revealedCtx
+        )
+      ).toBeNull();
+    }
+  });
+
+  it('maps unmodified 1-4 to SRS ratings when revealed', () => {
+    expect(
+      resolveSentenceKeyAction(
+        { key: '1', ctrlKey: false, metaKey: false, altKey: false },
+        revealedCtx
+      )
+    ).toEqual({ type: 'rate', rating: 'again', preventDefault: true });
+    expect(
+      resolveSentenceKeyAction(
+        { key: '2', ctrlKey: false, metaKey: false, altKey: false },
+        revealedCtx
+      )
+    ).toEqual({ type: 'rate', rating: 'hard', preventDefault: true });
+    expect(
+      resolveSentenceKeyAction(
+        { key: '3', ctrlKey: false, metaKey: false, altKey: false },
+        revealedCtx
+      )
+    ).toEqual({ type: 'rate', rating: 'good', preventDefault: true });
+    expect(
+      resolveSentenceKeyAction(
+        { key: '4', ctrlKey: false, metaKey: false, altKey: false },
+        revealedCtx
+      )
+    ).toEqual({ type: 'rate', rating: 'easy', preventDefault: true });
+  });
+
+  it('triggers hint on Alt+H before reveal even when focus is inside the practice textarea', () => {
+    const typingCtx = {
+      isTextInput: true,
+      isPracticeTextarea: true,
+      isRevealed: false,
+      submitting: false,
+      hasWord: true,
+      direction: 'translation_to_sentence' as const,
+      canShowMoreHints: true,
+    };
+
+    // Standard Alt+H
+    expect(
+      resolveSentenceKeyAction(
+        { key: 'h', code: 'KeyH', ctrlKey: false, metaKey: false, altKey: true },
+        typingCtx
+      )
+    ).toEqual({ type: 'hint', preventDefault: true });
+
+    // macOS Option+H produces key '˙' with code 'KeyH'
+    expect(
+      resolveSentenceKeyAction(
+        { key: '˙', code: 'KeyH', ctrlKey: false, metaKey: false, altKey: true },
+        typingCtx
+      )
+    ).toEqual({ type: 'hint', preventDefault: true });
+
+    // Plain H inside textarea must not hijack typing
+    expect(
+      resolveSentenceKeyAction(
+        { key: 'h', code: 'KeyH', ctrlKey: false, metaKey: false, altKey: false },
+        typingCtx
+      )
+    ).toBeNull();
+
+    // Alt+H in an unrelated modal input must not hijack
+    expect(
+      resolveSentenceKeyAction(
+        { key: 'h', code: 'KeyH', ctrlKey: false, metaKey: false, altKey: true },
+        { ...typingCtx, isPracticeTextarea: false }
+      )
+    ).toBeNull();
+  });
+
+  it('triggers hint on plain H when focus is outside text inputs before reveal', () => {
+    const outsideCtx = {
+      isTextInput: false,
+      isPracticeTextarea: false,
+      isRevealed: false,
+      submitting: false,
+      hasWord: true,
+      direction: 'translation_to_sentence' as const,
+      canShowMoreHints: true,
+    };
+
+    expect(
+      resolveSentenceKeyAction(
+        { key: 'h', code: 'KeyH', ctrlKey: false, metaKey: false, altKey: false },
+        outsideCtx
+      )
+    ).toEqual({ type: 'hint', preventDefault: true });
+
+    // Does not trigger in sentence_to_translation mode
+    expect(
+      resolveSentenceKeyAction(
+        { key: 'h', code: 'KeyH', ctrlKey: false, metaKey: false, altKey: false },
+        { ...outsideCtx, direction: 'sentence_to_translation' }
+      )
+    ).toBeNull();
+  });
+});
+
+describe('SentencePracticeView rendering for touch targets, shortcuts, and target status', () => {
+  it('renders 44px mobile hint button and desktop Alt+H cue in translation_to_sentence mode', () => {
+    const originalStorage = globalThis.localStorage;
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: {
+        getItem: (key: string) =>
+          key === 'learnwords_sentence_direction' ? 'translation_to_sentence' : null,
+        setItem: vi.fn(),
+        removeItem: vi.fn(),
+      },
+      configurable: true,
+    });
+
+    try {
+      const unrevealedHtml = renderToStaticMarkup(
+        React.createElement(SentencePracticeView, {
+          queue: [makeWord({ part_of_speech: null })],
+          folders: [],
+          onReview: vi.fn(),
+          onSwitchToFlashcards: vi.fn(),
+          onRefreshQueue: vi.fn(),
+        })
+      );
+
+      expect(unrevealedHtml).toContain('data-testid="btn-show-hint"');
+      expect(unrevealedHtml).toContain('min-h-[44px]');
+      expect(unrevealedHtml).toContain('data-testid="desktop-hint-shortcut"');
+      expect(unrevealedHtml).toContain('Alt+H');
+      expect(unrevealedHtml).not.toContain('Part of speech unavailable');
+
+      const revealedHtml = renderToStaticMarkup(
+        React.createElement(SentencePracticeView, {
+          queue: [makeWord({ part_of_speech: null })],
+          folders: [],
+          onReview: vi.fn(),
+          onSwitchToFlashcards: vi.fn(),
+          onRefreshQueue: vi.fn(),
+          defaultRevealed: true,
+        })
+      );
+
+      expect(revealedHtml).toContain('data-testid="target-word-status"');
+      expect(revealedHtml).toContain('Target word missing');
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', {
+        value: originalStorage,
+        configurable: true,
+      });
+    }
+  });
+});
