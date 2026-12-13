@@ -324,6 +324,78 @@ describe('resolveSentenceKeyAction: keyboard modifier guards & hint shortcuts', 
       )
     ).toBeNull();
   });
+
+  it('ignores Alt+H and plain H when canShowMoreHints is false', () => {
+    const exhaustedTypingCtx = {
+      isTextInput: true,
+      isPracticeTextarea: true,
+      isRevealed: false,
+      submitting: false,
+      hasWord: true,
+      direction: 'translation_to_sentence' as const,
+      canShowMoreHints: false,
+    };
+
+    expect(
+      resolveSentenceKeyAction(
+        { key: 'h', code: 'KeyH', ctrlKey: false, metaKey: false, altKey: true },
+        exhaustedTypingCtx
+      )
+    ).toBeNull();
+
+    // macOS Option+H
+    expect(
+      resolveSentenceKeyAction(
+        { key: '˙', code: 'KeyH', ctrlKey: false, metaKey: false, altKey: true },
+        exhaustedTypingCtx
+      )
+    ).toBeNull();
+
+    expect(
+      resolveSentenceKeyAction(
+        { key: 'h', code: 'KeyH', ctrlKey: false, metaKey: false, altKey: false },
+        { ...exhaustedTypingCtx, isTextInput: false, isPracticeTextarea: false }
+      )
+    ).toBeNull();
+  });
+
+  it('ignores all sentence shortcuts when shortcutsDisabled is true', () => {
+    const disabledUnrevealedCtx = {
+      isTextInput: false,
+      isPracticeTextarea: false,
+      isRevealed: false,
+      submitting: false,
+      hasWord: true,
+      direction: 'translation_to_sentence' as const,
+      canShowMoreHints: true,
+      shortcutsDisabled: true,
+    };
+
+    expect(
+      resolveSentenceKeyAction(
+        { key: 'h', code: 'KeyH', ctrlKey: false, metaKey: false, altKey: true },
+        disabledUnrevealedCtx
+      )
+    ).toBeNull();
+    expect(
+      resolveSentenceKeyAction(
+        { key: 'h', code: 'KeyH', ctrlKey: false, metaKey: false, altKey: false },
+        disabledUnrevealedCtx
+      )
+    ).toBeNull();
+    expect(
+      resolveSentenceKeyAction(
+        { key: 'a', code: 'KeyA', ctrlKey: false, metaKey: false, altKey: false },
+        disabledUnrevealedCtx
+      )
+    ).toBeNull();
+    expect(
+      resolveSentenceKeyAction(
+        { key: '1', ctrlKey: false, metaKey: false, altKey: false },
+        { ...disabledUnrevealedCtx, isRevealed: true }
+      )
+    ).toBeNull();
+  });
 });
 
 describe('SentencePracticeView rendering for touch targets, shortcuts, and target status', () => {
@@ -355,6 +427,20 @@ describe('SentencePracticeView rendering for touch targets, shortcuts, and targe
       expect(unrevealedHtml).toContain('data-testid="desktop-hint-shortcut"');
       expect(unrevealedHtml).toContain('Alt+H');
       expect(unrevealedHtml).not.toContain('Part of speech unavailable');
+
+      // When a word has zero hint steps, both the header hint button and desktop Alt+H cue stay hidden
+      const noHintsHtml = renderToStaticMarkup(
+        React.createElement(SentencePracticeView, {
+          queue: [makeWord({ word: '', part_of_speech: null })],
+          folders: [],
+          onReview: vi.fn(),
+          onSwitchToFlashcards: vi.fn(),
+          onRefreshQueue: vi.fn(),
+        })
+      );
+
+      expect(noHintsHtml).not.toContain('data-testid="btn-show-hint"');
+      expect(noHintsHtml).not.toContain('data-testid="desktop-hint-shortcut"');
 
       const revealedHtml = renderToStaticMarkup(
         React.createElement(SentencePracticeView, {

@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import React from 'react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   applyStudyRating,
@@ -10,6 +12,7 @@ import {
   StudySessionState,
 } from '../src/learning/studySession';
 import { SrsRatingBar } from '../src/components/study/SrsRatingBar';
+import { isInteractiveShortcutTarget } from '../src/pages/Study';
 import { ReviewRating, WordWithState } from '../src/types';
 
 function makeWord(id: string, word: string, intervalStep = 0, sentenceStep?: number): WordWithState {
@@ -385,5 +388,71 @@ describe('SrsRatingBar component', () => {
     expect(onRate).toHaveBeenLastCalledWith('again');
     grid.props.children[1].props.onClick();
     expect(onRate).toHaveBeenLastCalledWith('good');
+  });
+});
+
+describe('Study page mobile scroll centering and keyboard shortcut guards', () => {
+  it('identifies focused buttons, links, and nested button descendants as interactive targets', () => {
+    expect(isInteractiveShortcutTarget({ tagName: 'BUTTON' })).toBe(true);
+    expect(isInteractiveShortcutTarget({ tagName: 'A' })).toBe(true);
+    expect(
+      isInteractiveShortcutTarget({
+        tagName: 'SPAN',
+        closest: (selector: string) =>
+          selector.includes('button') ? { tagName: 'BUTTON' } : null,
+      })
+    ).toBe(true);
+    expect(
+      isInteractiveShortcutTarget({
+        tagName: 'DIV',
+        closest: (selector: string) =>
+          selector.includes('[role="button"]') ? { role: 'button' } : null,
+      })
+    ).toBe(true);
+
+    expect(
+      isInteractiveShortcutTarget({
+        tagName: 'DIV',
+        closest: () => null,
+      })
+    ).toBe(false);
+    expect(
+      isInteractiveShortcutTarget({
+        tagName: 'BODY',
+        closest: () => null,
+      })
+    ).toBe(false);
+    expect(isInteractiveShortcutTarget(null)).toBe(false);
+  });
+
+  it('avoids justify-center on the back-face overflow-y-auto container and wraps content in my-auto space-y-5', () => {
+    const studySource = readFileSync(resolve(process.cwd(), 'src/pages/Study.tsx'), 'utf-8');
+
+    const scrollMatch = studySource.match(
+      /data-testid="flashcard-back-scroll"[\s\S]*?className="([^"]+)"[\s\S]*?<div className="([^"]+)">/
+    );
+    expect(scrollMatch).not.toBeNull();
+    const [, scrollContainerClasses, innerWrapperClasses] = scrollMatch!;
+    expect(scrollContainerClasses).toContain('overflow-y-auto');
+    expect(scrollContainerClasses).not.toContain('justify-center');
+    expect(scrollContainerClasses).not.toContain('space-y-5');
+    expect(innerWrapperClasses).toContain('my-auto');
+    expect(innerWrapperClasses).toContain('space-y-5');
+  });
+
+  it('guards Space and Enter on interactive targets and disables SentencePracticeView shortcuts behind modals', () => {
+    const studySource = readFileSync(resolve(process.cwd(), 'src/pages/Study.tsx'), 'utf-8');
+    const sentenceSource = readFileSync(
+      resolve(process.cwd(), 'src/components/study/SentencePracticeView.tsx'),
+      'utf-8'
+    );
+
+    expect(studySource).toContain('e.code === \'Space\' && !e.ctrlKey && !e.metaKey && !e.altKey && !isInteractiveTarget');
+    expect(studySource).toContain('e.key === \'Enter\' && !isInteractiveTarget');
+    expect(studySource).toContain('shortcutsDisabled={Boolean(editingWord || leaveConfirmOpen)}');
+    expect(sentenceSource).toContain('if (shortcutsDisabled) return;');
+    expect(sentenceSource).toContain(
+      "direction === 'translation_to_sentence' && hintLevel < hintSteps.length"
+    );
   });
 });
