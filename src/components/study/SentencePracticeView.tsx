@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Check,
   Lightbulb,
+  Pencil,
   Volume2,
 } from 'lucide-react';
 import {
@@ -15,7 +16,11 @@ import {
 import { isMobileApp } from '../../platform';
 import { speakText, stopSpeech } from '../../lib/speech';
 import { diffSentenceWords, containsTargetWord } from '../../learning/sentenceDiff';
-import { buildSentenceHints, getNextHintButtonLabel } from '../../learning/sentenceHints';
+import {
+  buildSentenceHints,
+  formatHintUsageSummary,
+  getNextHintButtonLabel,
+} from '../../learning/sentenceHints';
 import type { SentenceAttemptSnapshot } from '../../learning/studySession';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
@@ -64,6 +69,7 @@ export interface SentenceKeyContext {
 export type SentenceKeyAction =
   | { type: 'hint'; preventDefault: boolean }
   | { type: 'speak'; preventDefault: boolean }
+  | { type: 'edit'; preventDefault: boolean }
   | { type: 'rate'; rating: ReviewRating; preventDefault: boolean }
   | null;
 
@@ -118,6 +124,10 @@ export function resolveSentenceKeyAction(
     return { type: 'speak', preventDefault: true };
   }
 
+  if (lowerKey === 'e') {
+    return { type: 'edit', preventDefault: true };
+  }
+
   if (ctx.isRevealed && !ctx.submitting) {
     if (ctx.isPracticeMode) {
       if (e.key === '1') return { type: 'rate', rating: 'again', preventDefault: true };
@@ -142,6 +152,7 @@ interface SentencePracticeViewProps {
   onReview: (rating: ReviewRating, sentenceAttempt?: SentenceAttemptSnapshot) => Promise<void>;
   onSwitchToFlashcards: () => void;
   onRefreshQueue: () => void;
+  onEditWord?: (word: WordWithState) => void;
   defaultRevealed?: boolean;
   restoreRevealedKey?: number;
   restoredAttempt?: SentenceAttemptSnapshot | null;
@@ -158,6 +169,7 @@ export function SentencePracticeView({
   onReview,
   onSwitchToFlashcards,
   onRefreshQueue,
+  onEditWord,
   defaultRevealed = false,
   restoreRevealedKey = 0,
   restoredAttempt = null,
@@ -293,9 +305,20 @@ export function SentencePracticeView({
         direction,
         canShowMoreHints: hintLevel < hintSteps.length,
         isPracticeMode: isReDrill || sessionKind === 'practice',
+        shortcutsDisabled,
       });
 
       if (!action) return;
+
+      if (action.type === 'edit') {
+        if (currentWord && onEditWord) {
+          if (action.preventDefault) {
+            e.preventDefault();
+          }
+          onEditWord(currentWord);
+        }
+        return;
+      }
 
       if (action.preventDefault) {
         e.preventDefault();
@@ -337,6 +360,7 @@ export function SentencePracticeView({
     isReDrill,
     sessionKind,
     shortcutsDisabled,
+    onEditWord,
   ]);
 
   const getWordFolderLabels = (word: WordWithState): string => {
@@ -386,9 +410,10 @@ export function SentencePracticeView({
 
   const hasUserInput = input.trim().length > 0;
   const sentenceDiff =
-    isRevealed && hasUserInput && referenceAnswer
+    isRevealed && direction === 'translation_to_sentence' && hasUserInput && referenceAnswer
       ? diffSentenceWords(referenceAnswer, input)
       : null;
+  const hintUsageSummary = isRevealed ? formatHintUsageSummary(hintSteps, hintLevel) : null;
   const targetWordUsed =
     isRevealed && direction === 'translation_to_sentence'
       ? containsTargetWord(input, currentWord.word)
@@ -437,6 +462,18 @@ export function SentencePracticeView({
               >
                 Re-drill
               </span>
+            )}
+            {onEditWord && (
+              <button
+                type="button"
+                onClick={() => onEditWord(currentWord)}
+                aria-label="Edit word"
+                title="Edit word (E)"
+                data-testid="btn-edit-word"
+                className="inline-flex items-center justify-center h-11 w-11 md:h-8 md:w-8 -my-2 md:my-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors cursor-pointer touch-manipulation"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
             )}
             <span className="tabular-nums">
               {currentWord.level} · {getStatusLabel(currentWord.learning_state.sentence_mastery ?? currentWord.learning_state.mastery)}
@@ -627,7 +664,7 @@ export function SentencePracticeView({
               <div className="p-3 sm:p-4 rounded-xl bg-secondary/50 border border-border space-y-1.5">
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-medium text-muted-foreground">Your Answer</span>
-                  {direction === 'translation_to_sentence' && (
+                  {direction === 'translation_to_sentence' ? (
                     <span
                       data-testid="target-word-status"
                       data-status={targetWordUsed ? 'present' : 'missing'}
@@ -636,6 +673,13 @@ export function SentencePracticeView({
                       }`}
                     >
                       {targetWordUsed ? 'Target word used' : 'Target word missing'}
+                    </span>
+                  ) : (
+                    <span
+                      data-testid="compare-meaning-cue"
+                      className="text-[11px] text-muted-foreground"
+                    >
+                      Compare meaning
                     </span>
                   )}
                 </div>
@@ -651,7 +695,7 @@ export function SentencePracticeView({
                           {span.status === 'extra' ? (
                             <span
                               data-diff="extra"
-                              className="bg-recall-again/15 text-recall-again line-through decoration-recall-again/60 px-1 py-0.5 rounded"
+                              className="bg-secondary text-foreground underline decoration-muted-foreground/50 decoration-dotted underline-offset-[3px] px-1 py-0.5 rounded"
                             >
                               {span.text}
                             </span>
@@ -684,6 +728,17 @@ export function SentencePracticeView({
                 </div>
               )}
             </div>
+
+            {/* Hint Calibration Cue */}
+            {hintUsageSummary && (
+              <div
+                data-testid="hint-calibration-cue"
+                className="flex items-center justify-center gap-1.5 text-[11px] sm:text-xs text-muted-foreground text-center"
+              >
+                <Lightbulb className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{hintUsageSummary}</span>
+              </div>
+            )}
 
             {/* SRS Self-Assessment Buttons */}
             <SrsRatingBar

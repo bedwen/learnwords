@@ -272,6 +272,8 @@ describe('Deferred undo, word patching, and compact controls', () => {
       expect(restoredHtml).not.toContain('(No text entered)');
       expect(restoredHtml).toContain('data-status="present"');
       expect(restoredHtml).toContain('Target word used');
+      expect(restoredHtml).toContain('data-testid="hint-calibration-cue"');
+      expect(restoredHtml).toContain('Used 2 hints: part of speech, letter cue');
 
       // Empty-attempt undo fallback renders cleanly without error
       const emptyRestoredHtml = renderToStaticMarkup(
@@ -289,6 +291,7 @@ describe('Deferred undo, word patching, and compact controls', () => {
       expect(emptyRestoredHtml).toContain('(No text entered)');
       expect(emptyRestoredHtml).toContain('data-status="missing"');
       expect(emptyRestoredHtml).toContain('Target word missing');
+      expect(emptyRestoredHtml).not.toContain('data-testid="hint-calibration-cue"');
     } finally {
       Object.defineProperty(globalThis, 'localStorage', {
         value: originalStorage,
