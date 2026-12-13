@@ -9,6 +9,11 @@ import {
 import { LearningEngine } from './learningEngine';
 import { WordService } from './words'; // Reusing for fetching WordWithState
 import { FolderService } from './folders';
+import {
+  DEFAULT_NEW_WORDS_PER_SESSION,
+  DEFAULT_STUDY_QUEUE_LIMIT,
+  shapeStudyQueue,
+} from '../../src/learning/studyQueue';
 
 function isCardNotDue(
   mastery: number,
@@ -58,12 +63,19 @@ export class StudyService {
    * Optionally filtered by folder ID and study mode. Soft-deleted words are excluded.
    */
   static getStudyQueue(
-    limit = 50,
+    limit = DEFAULT_STUDY_QUEUE_LIMIT,
     folderId?: string,
     mode: StudyMode = 'words',
     practiceAll = false,
-    focus?: StudyFocus
+    focusOrNewLimit?: StudyFocus | number,
+    newLimit?: number
   ): WordWithState[] {
+    const focus: StudyFocus | undefined =
+      typeof focusOrNewLimit === 'string' ? focusOrNewLimit : undefined;
+    const resolvedNewLimit =
+      typeof focusOrNewLimit === 'number'
+        ? focusOrNewLimit
+        : (newLimit ?? DEFAULT_NEW_WORDS_PER_SESSION);
     const db = getDatabase();
     const now = new Date().toISOString();
 
@@ -105,7 +117,7 @@ export class StudyService {
       query += ` AND (${DIFFICULT_WORD_SQL_CONDITION})`;
     } else if (!practiceAll) {
       if (mode === 'sentences') {
-        query += ` AND (ls.sentence_next_review IS NULL OR ls.sentence_next_review <= ? OR COALESCE(ls.sentence_mastery, 0) = 0)`;
+        query += ` AND ls.mastery >= 1 AND (ls.sentence_next_review IS NULL OR ls.sentence_next_review <= ? OR COALESCE(ls.sentence_mastery, 0) = 0)`;
         params.push(now);
       } else {
         query += ` AND (ls.next_review <= ? OR ls.mastery = 0)`;
@@ -125,27 +137,11 @@ export class StudyService {
           ls.next_review ASC
         LIMIT ?
       `;
-    } else if (mode === 'sentences') {
-      query += `
-        ORDER BY 
-          CASE WHEN COALESCE(ls.sentence_mastery, 0) = 0 THEN 1 ELSE 0 END,
-          COALESCE(ls.sentence_next_review, ls.next_review) ASC
-        LIMIT ?
-      `;
-    } else {
-      query += `
-        ORDER BY 
-          CASE WHEN ls.mastery = 0 THEN 1 ELSE 0 END, -- Prioritize due reviews over new words
-          ls.next_review ASC
-        LIMIT ?
-      `;
+      params.push(limit);
     }
-    params.push(limit);
 
     const rows = db.prepare(query).all(...params) as any[];
-    const folderMap = FolderService.getWordFolderIdsMap(rows.map(r => r.id));
-
-    const results = rows.map(row => ({
+    const candidates: WordWithState[] = rows.map(row => ({
       id: row.id,
       sync_id: row.sync_id || row.id,
       word: row.word,
@@ -174,12 +170,25 @@ export class StudyService {
         sentence_next_review: row.ls_sentence_next_review ?? row.ls_next_review,
         sentence_last_reviewed: row.ls_sentence_last_reviewed ?? null,
       },
-      folderIds: folderMap.get(row.id) || [],
+      folderIds: [],
     }));
 
-    return focus === 'difficult'
-      ? results.filter(word => isDifficultLearningState(word.learning_state))
-      : results;
+    const selected =
+      focus === 'difficult'
+        ? candidates.filter(word => isDifficultLearningState(word.learning_state))
+        : shapeStudyQueue(candidates, {
+            limit,
+            mode,
+            practiceAll,
+            newLimit: resolvedNewLimit,
+            nowIso: now,
+          });
+
+    const folderMap = FolderService.getWordFolderIdsMap(selected.map(w => w.id));
+    return selected.map(word => ({
+      ...word,
+      folderIds: folderMap.get(word.id) || [],
+    }));
   }
 
   /**

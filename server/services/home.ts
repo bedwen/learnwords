@@ -2,39 +2,54 @@ import { getDatabase } from '../db';
 import { ActivityDay, CEFRLevel, HomeSummary, DetailedStats, WordWithState } from '../../src/types';
 import { normalizeTimestamp } from '../../src/storage/smartMerge';
 import {
+  computePacedQueueCount,
+  DEFAULT_NEW_WORDS_PER_SESSION,
+  normalizeNewWordLimit,
+} from '../../src/learning/studyQueue';
+import {
   DIFFICULT_WORD_SQL_CONDITION,
   isDifficultLearningState,
 } from '../../src/learning/difficultWords';
 
 export class HomeService {
-  static getHomeSummary(): HomeSummary {
+  static getHomeSummary(newLimit: number = DEFAULT_NEW_WORDS_PER_SESSION): HomeSummary {
     const db = getDatabase();
     const now = new Date().toISOString();
+    const effectiveNewLimit = normalizeNewWordLimit(newLimit);
 
     // 1. Total Words (excluding soft-deleted)
     const totalWordsRow = db.prepare('SELECT COUNT(*) as count FROM words WHERE deleted_at IS NULL').get() as any;
     const totalWords = totalWordsRow.count;
 
-    // 2. Due for review (next_review <= now OR mastery = 0, excluding soft-deleted)
-    const dueRow = db.prepare(`
-      SELECT COUNT(*) as count
-      FROM learning_states ls
-      JOIN words w ON w.id = ls.word_id
-      WHERE w.deleted_at IS NULL AND (ls.next_review <= ? OR ls.mastery = 0)
-    `).get(now) as any;
-    const dueForReview = dueRow.count;
-
-    // 2b. Due sentences (matching StudyService.getStudyQueue sentence eligibility rules)
-    const dueSentencesRow = db.prepare(`
-      SELECT COUNT(*) as count
+    // 2. Split word counts: due reviews (mastery > 0 AND next_review <= now) vs unstudied (mastery = 0)
+    const wordCountsRow = db.prepare(`
+      SELECT
+        COALESCE(SUM(CASE WHEN ls.mastery > 0 AND ls.next_review <= ? THEN 1 ELSE 0 END), 0) as dueReviewCount,
+        COALESCE(SUM(CASE WHEN ls.mastery = 0 THEN 1 ELSE 0 END), 0) as newWordCount
       FROM learning_states ls
       JOIN words w ON w.id = ls.word_id
       WHERE w.deleted_at IS NULL
-        AND (ls.sentence_next_review IS NULL OR ls.sentence_next_review <= ? OR COALESCE(ls.sentence_mastery, 0) = 0)
+    `).get(now) as any;
+    const dueReviewCount = wordCountsRow.dueReviewCount || 0;
+    const newWordCount = wordCountsRow.newWordCount || 0;
+    const dueForReview = computePacedQueueCount(dueReviewCount, newWordCount, effectiveNewLimit);
+
+    // 2b. Due sentences (matching StudyService.getStudyQueue sentence eligibility rules, requiring mastery >= 1)
+    const sentenceCountsRow = db.prepare(`
+      SELECT
+        COALESCE(SUM(CASE WHEN COALESCE(ls.sentence_mastery, 0) > 0 AND (ls.sentence_next_review IS NULL OR ls.sentence_next_review <= ?) THEN 1 ELSE 0 END), 0) as dueSentenceReviewCount,
+        COALESCE(SUM(CASE WHEN COALESCE(ls.sentence_mastery, 0) = 0 THEN 1 ELSE 0 END), 0) as newSentenceCount
+      FROM learning_states ls
+      JOIN words w ON w.id = ls.word_id
+      WHERE w.deleted_at IS NULL
+        AND ls.mastery >= 1
         AND w.example_sentence IS NOT NULL AND length(trim(w.example_sentence)) > 0
         AND w.example_translation IS NOT NULL AND length(trim(w.example_translation)) > 0
     `).get(now) as any;
-    const dueSentences = dueSentencesRow.count;
+    const dueSentenceReviewCount = sentenceCountsRow.dueSentenceReviewCount || 0;
+    const newSentenceCount = sentenceCountsRow.newSentenceCount || 0;
+    const dueSentenceCount = dueSentenceReviewCount + newSentenceCount;
+    const dueSentences = computePacedQueueCount(dueSentenceReviewCount, newSentenceCount, effectiveNewLimit);
 
     // 3. CEFR Distribution (Total & Mastered, excluding soft-deleted)
     const levels: CEFRLevel[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
@@ -131,7 +146,10 @@ export class HomeService {
     return {
       totalWords,
       dueForReview,
+      dueReviewCount,
+      newWordCount,
       dueSentences,
+      dueSentenceCount,
       cefrDistribution,
       activityDays,
       activeDaysLast90,
@@ -146,8 +164,8 @@ export class HomeService {
   }
 
   // Backwards compatibility alias
-  static getDashboardSummary(): HomeSummary {
-    return this.getHomeSummary();
+  static getDashboardSummary(newLimit: number = DEFAULT_NEW_WORDS_PER_SESSION): HomeSummary {
+    return this.getHomeSummary(newLimit);
   }
 
   static getDetailedStats(): DetailedStats {

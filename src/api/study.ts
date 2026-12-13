@@ -2,6 +2,11 @@ import { WordWithState, ReviewRating, StudyFocus, StudyMode } from '../types';
 import { localRepository } from '../storage/localRepository';
 import { clearCache, getCached, setCached } from './cache';
 import { isMobileApp } from '../platform';
+import {
+  DEFAULT_NEW_WORDS_PER_SESSION,
+  loadNewWordsPerSession,
+  normalizeNewWordLimit,
+} from '../learning/studyQueue';
 
 const API_BASE = '/api/study';
 
@@ -13,10 +18,24 @@ export async function getStudyQueue(
   folderId?: string,
   mode: StudyMode = 'words',
   practiceAll = false,
-  focus?: StudyFocus
+  focusOrNewLimit?: StudyFocus | number,
+  newLimit?: number
 ): Promise<WordWithState[]> {
+  const focus: StudyFocus | undefined =
+    typeof focusOrNewLimit === 'string' ? focusOrNewLimit : undefined;
+  const explicitNewLimit: number | undefined =
+    typeof focusOrNewLimit === 'number' ? focusOrNewLimit : newLimit;
+  const effectiveNewLimit =
+    explicitNewLimit !== undefined
+      ? normalizeNewWordLimit(explicitNewLimit)
+      : loadNewWordsPerSession();
   const bypassCache = practiceAll || focus === 'difficult';
-  const cacheKey = `study_queue_${folderId || 'all'}_${mode}`;
+  const baseCacheKey = `study_queue_${folderId || 'all'}_${mode}`;
+  const cacheKey =
+    effectiveNewLimit === DEFAULT_NEW_WORDS_PER_SESSION
+      ? baseCacheKey
+      : `${baseCacheKey}_${effectiveNewLimit}`;
+
   if (!bypassCache) {
     const cached = getCached<WordWithState[]>(cacheKey);
     if (cached) return cached;
@@ -24,11 +43,15 @@ export async function getStudyQueue(
 
   let queue: WordWithState[];
   if (isMobileApp()) {
-    queue = focus
-      ? await localRepository.getStudyQueue(50, folderId, mode, practiceAll, focus)
-      : practiceAll
-        ? await localRepository.getStudyQueue(50, folderId, mode, true)
-        : await localRepository.getStudyQueue(50, folderId, mode);
+    if (focus) {
+      queue = await localRepository.getStudyQueue(50, folderId, mode, practiceAll, focus);
+    } else if (practiceAll) {
+      queue = await localRepository.getStudyQueue(50, folderId, mode, true);
+    } else if (explicitNewLimit === undefined && effectiveNewLimit === DEFAULT_NEW_WORDS_PER_SESSION) {
+      queue = await localRepository.getStudyQueue(50, folderId, mode);
+    } else {
+      queue = await localRepository.getStudyQueue(50, folderId, mode, false, effectiveNewLimit);
+    }
   } else {
     const url = new URL(`${API_BASE}/queue`, getOrigin());
     if (folderId) {
@@ -39,6 +62,8 @@ export async function getStudyQueue(
     }
     if (practiceAll) {
       url.searchParams.append('practiceAll', 'true');
+    } else if (!focus) {
+      url.searchParams.append('newLimit', String(effectiveNewLimit));
     }
     if (focus) {
       url.searchParams.append('focus', focus);

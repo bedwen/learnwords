@@ -204,6 +204,12 @@ export function Home() {
   const totalActivitiesCount = summary.totalContributionsLast90 ?? summary.totalContributionsLastYear ?? summary.totalReviewsLast60 ?? 0;
   const dueWords = summary.dueForReview;
   const dueSentences = summary.dueSentences ?? 0;
+  const hasSplitCounts =
+    typeof summary.dueReviewCount === 'number' && typeof summary.newWordCount === 'number';
+  const dueReviewCount = summary.dueReviewCount ?? dueWords;
+  const totalNewWords = summary.newWordCount ?? 0;
+  const newWordsInSession = hasSplitCounts ? Math.max(0, dueWords - dueReviewCount) : 0;
+  const waitingNewWords = hasSplitCounts ? Math.max(0, totalNewWords - newWordsInSession) : 0;
 
   const getHeatmapColor = (count: number) => {
     if (count === 0) {
@@ -286,6 +292,32 @@ export function Home() {
                   'Your review queue is clear'
                 )}
               </h1>
+              {hasSplitCounts && (dueReviewCount > 0 || totalNewWords > 0) && (
+                <p
+                  className="text-xs sm:text-sm font-medium text-muted-foreground tabular-nums"
+                  data-testid="home-queue-breakdown"
+                >
+                  {dueReviewCount.toLocaleString()} due {dueReviewCount === 1 ? 'review' : 'reviews'}
+                  {newWordsInSession > 0 ? (
+                    <>
+                      {' · '}
+                      {newWordsInSession.toLocaleString()} new in this session
+                      {waitingNewWords > 0 && (
+                        <>
+                          {' · '}
+                          {waitingNewWords.toLocaleString()} waiting in library
+                        </>
+                      )}
+                    </>
+                  ) : waitingNewWords > 0 ? (
+                    <>
+                      {' · '}
+                      {waitingNewWords.toLocaleString()} unstudied{' '}
+                      {waitingNewWords === 1 ? 'word' : 'words'} waiting in library
+                    </>
+                  ) : null}
+                </p>
+              )}
               <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
                 {isEmptyDeck
                   ? 'Add your first words or import an existing list to begin spaced retrieval practice.'

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { StudyService } from '../services/study';
 import { ReviewRating, StudyFocus, StudyMode } from '../../src/types';
+import { normalizeNewWordLimit } from '../../src/learning/studyQueue';
 
 const router = Router();
 
@@ -11,6 +12,7 @@ router.get('/queue', (req, res) => {
     const mode: StudyMode = req.query.mode === 'sentences' ? 'sentences' : 'words';
     const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 50;
     const practiceAll = req.query.practiceAll === 'true';
+    const newLimit = normalizeNewWordLimit(req.query.newLimit as string | undefined);
     const focus: StudyFocus | undefined =
       req.query.focus === 'difficult' ? 'difficult' : undefined;
     const queue = StudyService.getStudyQueue(
@@ -18,7 +20,8 @@ router.get('/queue', (req, res) => {
       folderId,
       mode,
       practiceAll,
-      focus
+      focus,
+      newLimit
     );
     res.json(queue);
   } catch (error) {

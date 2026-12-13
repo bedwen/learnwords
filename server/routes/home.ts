@@ -1,12 +1,14 @@
 import { Router } from 'express';
 import { HomeService } from '../services/home';
+import { normalizeNewWordLimit } from '../../src/learning/studyQueue';
 
 const router = Router();
 
 // GET /api/home/summary (and /api/dashboard/summary)
-router.get('/summary', (_req, res) => {
+router.get('/summary', (req, res) => {
   try {
-    const summary = HomeService.getHomeSummary();
+    const newLimit = normalizeNewWordLimit(req.query.newLimit as string | undefined);
+    const summary = HomeService.getHomeSummary(newLimit);
     res.json(summary);
   } catch (error) {
     console.error('Error fetching home summary:', error);
