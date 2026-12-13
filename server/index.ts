@@ -9,7 +9,7 @@ const HOST = isLanFlag ? '0.0.0.0' : (process.env.HOST || '127.0.0.1');
 const isLan = isLanFlag || !isLoopbackHost(HOST);
 
 const tokenManager = createLanTokenManager();
-const app = createApp({ tokenManager, port: PORT });
+const app = createApp({ lanMode: isLan, tokenManager, port: PORT });
 
 // Initialize database and start server
 const db = getDatabase();
