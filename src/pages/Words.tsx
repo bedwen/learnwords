@@ -24,7 +24,7 @@ import { getCached, setCached } from '../api/cache';
 import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
 import { Select } from '../components/ui/Select';
-import { WordForm } from '../components/words/WordForm';
+import { WordForm, type WordFormSubmitOptions } from '../components/words/WordForm';
 import { FolderForm } from '../components/words/FolderForm';
 import { FolderGrid } from '../components/words/FolderGrid';
 import { WordsFilterBar } from '../components/words/WordsFilterBar';
@@ -120,8 +120,6 @@ export function Words() {
   // Modal states
   const [isWordFormOpen, setIsWordFormOpen] = useState(false);
   const [editingWord, setEditingWord] = useState<WordWithState | undefined>();
-  const [isDeleteWordOpen, setIsDeleteWordOpen] = useState(false);
-  const [deletingWord, setDeletingWord] = useState<WordWithState | undefined>();
 
   const [isPermanentDeleteWordOpen, setIsPermanentDeleteWordOpen] = useState(false);
   const [deletingPermanentWord, setDeletingPermanentWord] = useState<WordWithState | undefined>();
@@ -316,12 +314,25 @@ export function Words() {
     setIsWordFormOpen(true);
   };
 
-  const handleDeleteWordClick = (word: WordWithState) => {
-    setDeletingWord(word);
-    setIsDeleteWordOpen(true);
+  const handleDeleteWordClick = async (word: WordWithState) => {
+    try {
+      await deleteWord(word.id);
+      toast.success(`"${word.word}" moved to Trash.`, {
+        action: {
+          label: 'Undo',
+          onClick: () => handleRestoreWord(word),
+        },
+      });
+      if (activeFolderId !== null) {
+        fetchWords();
+      }
+      fetchFolders();
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Failed to delete word.'));
+    }
   };
 
-  const handleWordFormSubmit = async (data: any) => {
+  const handleWordFormSubmit = async (data: any, options?: WordFormSubmitOptions) => {
     try {
       if (editingWord) {
         await updateWord(editingWord.id, data);
@@ -334,27 +345,13 @@ export function Words() {
       toast.error(getErrorMessage(err, editingWord ? 'Failed to update word.' : 'Failed to add word.'));
       throw err;
     }
-    setIsWordFormOpen(false);
+    if (!options?.keepOpen) {
+      setIsWordFormOpen(false);
+    }
     if (activeFolderId !== null) {
       fetchWords();
     }
     fetchFolders();
-  };
-
-  const confirmDeleteWord = async () => {
-    if (!deletingWord) return;
-    try {
-      await deleteWord(deletingWord.id);
-      setIsDeleteWordOpen(false);
-      setDeletingWord(undefined);
-      toast.success('Word deleted.');
-      if (activeFolderId !== null) {
-        fetchWords();
-      }
-      fetchFolders();
-    } catch (err) {
-      toast.error(getErrorMessage(err, 'Failed to delete word.'));
-    }
   };
 
   const handleRemoveFromFolder = async (word: WordWithState) => {
@@ -443,7 +440,9 @@ export function Words() {
     try {
       await restoreWord(word.id);
       toast.success('Word restored.');
-      fetchWords();
+      if (activeFolderId !== null) {
+        fetchWords();
+      }
       fetchFolders();
     } catch (err) {
       toast.error(getErrorMessage(err, 'Failed to restore word.'));
@@ -581,7 +580,7 @@ export function Words() {
 
   return (
     <>
-      <div className={`space-y-5 ${activeFolderId !== null && selectedWordIds.size > 0 ? 'pb-36 md:pb-24' : ''}`}>
+      <div className={`space-y-5 ${activeFolderId !== null && selectedWordIds.size > 0 ? 'pb-[calc(var(--mobile-nav-height)+6rem)] md:pb-24' : ''}`}>
         {/* Page Header */}
         {activeFolderId === null ? (
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 pb-4 border-b border-border">
@@ -744,31 +743,11 @@ export function Words() {
       >
         <WordForm
           initialData={editingWord}
+          folders={folders}
           onSubmit={handleWordFormSubmit}
           onCancel={() => setIsWordFormOpen(false)}
           preSelectedFolderIds={!editingWord ? getPreSelectedFolderIds() : undefined}
         />
-      </Modal>
-
-      {/* Delete Word Confirmation */}
-      <Modal
-        isOpen={isDeleteWordOpen}
-        onClose={() => setIsDeleteWordOpen(false)}
-        title="Move Word to Trash"
-      >
-        <div className="space-y-6">
-          <p className="text-sm text-muted-foreground leading-relaxed">
-            Move <strong className="text-foreground">{deletingWord?.word}</strong> to the Trash Bin? Its study history will be preserved and you can restore it anytime from the Trash Bin.
-          </p>
-          <div className="flex justify-end gap-3">
-            <Button variant="secondary" onClick={() => setIsDeleteWordOpen(false)}>
-              Cancel
-            </Button>
-            <Button variant="danger" onClick={confirmDeleteWord}>
-              Move to Trash
-            </Button>
-          </div>
-        </div>
       </Modal>
 
       {/* Folder Form Modal */}

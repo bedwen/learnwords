@@ -206,7 +206,7 @@ export function WordsTable({
                         </TableCell>
                         <TableCell className="px-5 py-4 align-top text-sm text-foreground/85 max-w-md">
                           <p
-                            className="line-clamp-2 break-words leading-relaxed select-text"
+                            className={`${isExpanded ? '' : 'line-clamp-2 '}break-words leading-relaxed select-text`}
                             title={word.meaning}
                           >
                             {word.meaning}
@@ -282,17 +282,32 @@ export function WordsTable({
                         >
                           <TableCell colSpan={6} className="px-5 py-4">
                             <div className="pl-8 pr-1 flex flex-col gap-4">
-                              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                                {/* Left: Full Definition & Notes */}
-                                <div className="space-y-3">
-                                  <div>
-                                    <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
-                                      Full Definition
-                                    </span>
-                                    <p className="text-sm text-foreground leading-relaxed break-words select-text">
-                                      {word.meaning}
-                                    </p>
-                                  </div>
+                              {hasOptionalDetail ? (
+                                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                                  {(word.example_sentence?.trim() || word.example_translation?.trim()) && (
+                                    <div className="space-y-3">
+                                      {word.example_sentence?.trim() && (
+                                        <div>
+                                          <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+                                            Example Sentence
+                                          </span>
+                                          <p className="font-serif italic text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words select-text">
+                                            “{word.example_sentence}”
+                                          </p>
+                                        </div>
+                                      )}
+                                      {word.example_translation?.trim() && (
+                                        <div>
+                                          <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+                                            Example Translation
+                                          </span>
+                                          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap break-words select-text">
+                                            {word.example_translation}
+                                          </p>
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
                                   {word.notes?.trim() && (
                                     <div>
                                       <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
@@ -304,36 +319,11 @@ export function WordsTable({
                                     </div>
                                   )}
                                 </div>
-
-                                {/* Right: Example Sentence & Translation */}
-                                <div className="space-y-3">
-                                  {word.example_sentence?.trim() && (
-                                    <div>
-                                      <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
-                                        Example Sentence
-                                      </span>
-                                      <p className="font-serif italic text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words select-text">
-                                        “{word.example_sentence}”
-                                      </p>
-                                    </div>
-                                  )}
-                                  {word.example_translation?.trim() && (
-                                    <div>
-                                      <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
-                                        Example Translation
-                                      </span>
-                                      <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap break-words select-text">
-                                        {word.example_translation}
-                                      </p>
-                                    </div>
-                                  )}
-                                  {!hasOptionalDetail && (
-                                    <p className="text-xs text-muted-foreground italic">
-                                      No example sentence or notes added yet.
-                                    </p>
-                                  )}
-                                </div>
-                              </div>
+                              ) : (
+                                <p className="text-xs text-muted-foreground italic">
+                                  No example sentence or notes added yet.
+                                </p>
+                              )}
 
                               {/* Bottom Bar: Folders & Row Actions */}
                               <div className="pt-3 border-t border-border/80 flex flex-wrap items-center justify-between gap-3">
@@ -489,7 +479,7 @@ export function WordsTable({
                     </div>
 
                     <p
-                      className="text-sm text-foreground/85 leading-relaxed pl-9 line-clamp-2 break-words select-text"
+                      className={`text-sm text-foreground/85 leading-relaxed pl-9 ${isExpanded ? '' : 'line-clamp-2 '}break-words select-text`}
                       title={word.meaning}
                     >
                       {word.meaning}
@@ -564,15 +554,6 @@ export function WordsTable({
                       id={`mobile-word-details-${word.id}`}
                       className="bg-secondary/35 border-t border-border/80 px-4 py-3.5 space-y-3"
                     >
-                      <div>
-                        <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
-                          Full Definition
-                        </span>
-                        <p className="text-sm text-foreground leading-relaxed break-words select-text">
-                          {word.meaning}
-                        </p>
-                      </div>
-
                       {word.example_sentence?.trim() && (
                         <div>
                           <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
