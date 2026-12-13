@@ -152,7 +152,7 @@ export function WordForm({ initialData, onSubmit, onCancel, preSelectedFolderIds
                   key={folder.id}
                   type="button"
                   onClick={() => toggleFolder(folder.id)}
-                  className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors cursor-pointer touch-manipulation ${
+                  className={`inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[38px] px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors cursor-pointer touch-manipulation ${
                     isSelected
                       ? 'border-primary bg-primary text-primary-foreground'
                       : 'border-border bg-card text-foreground hover:bg-secondary/60'

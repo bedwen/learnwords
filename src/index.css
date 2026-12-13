@@ -4,6 +4,7 @@
 
 :root {
   --radius: 0.75rem;
+  --mobile-nav-height: 3.5rem;
 
   --background: 249 247 242;
   --foreground: 34 38 36;

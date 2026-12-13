@@ -40,11 +40,11 @@ export function FolderGrid({
           </p>
         </div>
         <div className="flex items-center gap-2.5 w-full sm:w-auto">
-          <Button variant="secondary" onClick={onNewFolder} className="flex-1 sm:flex-initial gap-1.5">
+          <Button variant="secondary" onClick={onNewFolder} className="flex-1 sm:flex-initial min-h-[48px] md:min-h-0 gap-1.5">
             <FolderPlus className="h-4 w-4" />
             <span>New Folder</span>
           </Button>
-          <Button onClick={onAddWord} className="flex-1 sm:flex-initial gap-1.5">
+          <Button onClick={onAddWord} className="flex-1 sm:flex-initial min-h-[48px] md:min-h-0 gap-1.5">
             <Plus className="h-4 w-4" />
             <span>Add Word</span>
           </Button>

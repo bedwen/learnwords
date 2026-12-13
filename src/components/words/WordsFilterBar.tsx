@@ -78,7 +78,7 @@ export function WordsFilterBar({
               variant="ghost"
               size="sm"
               onClick={handleClearFilters}
-              className="text-xs text-muted-foreground hover:text-foreground shrink-0 h-9 px-2.5"
+              className="text-xs text-muted-foreground hover:text-foreground shrink-0 md:h-9 px-2.5"
               title="Clear all filters"
             >
               <X className="h-4 w-4 mr-1" />

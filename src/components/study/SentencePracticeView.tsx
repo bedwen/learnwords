@@ -235,7 +235,7 @@ export function SentencePracticeView({
           <button
             type="button"
             onClick={() => handleDirectionChange('sentence_to_translation')}
-            className={`px-3 py-2 sm:py-1.5 rounded-lg transition-colors cursor-pointer touch-manipulation ${
+            className={`min-h-[44px] md:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg transition-colors cursor-pointer touch-manipulation ${
               direction === 'sentence_to_translation'
                 ? 'bg-card text-foreground font-semibold border border-border/80'
                 : 'text-muted-foreground hover:text-foreground border border-transparent'
@@ -246,7 +246,7 @@ export function SentencePracticeView({
           <button
             type="button"
             onClick={() => handleDirectionChange('translation_to_sentence')}
-            className={`px-3 py-2 sm:py-1.5 rounded-lg transition-colors cursor-pointer touch-manipulation ${
+            className={`min-h-[44px] md:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg transition-colors cursor-pointer touch-manipulation ${
               direction === 'translation_to_sentence'
                 ? 'bg-card text-foreground font-semibold border border-border/80'
                 : 'text-muted-foreground hover:text-foreground border border-transparent'

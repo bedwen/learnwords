@@ -35,7 +35,7 @@ export function BatchActionBar({
       id="batch-action-bar"
       role="toolbar"
       aria-label="Batch word actions"
-      className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-6 left-1/2 -translate-x-1/2 z-40 w-[calc(100vw-2rem)] sm:w-auto max-w-[calc(100vw-2rem)] bg-card border border-border rounded-2xl px-4 py-3 flex flex-wrap items-center gap-2.5 shadow-sm"
+      className="fixed bottom-[calc(var(--mobile-nav-height)+0.75rem+env(safe-area-inset-bottom,0px))] md:bottom-6 left-1/2 -translate-x-1/2 z-40 w-[calc(100vw-2rem)] sm:w-auto max-w-[calc(100vw-2rem)] bg-card border border-border rounded-2xl px-4 py-3 flex flex-wrap items-center gap-2.5 shadow-sm"
     >
       <span className="text-xs font-semibold text-foreground whitespace-nowrap tabular-nums px-1">
         {selectedCount} {selectedCount === 1 ? 'word' : 'words'} selected
@@ -134,7 +134,7 @@ export function BatchActionBar({
           size="sm"
           onClick={onClear}
           disabled={disabled}
-          className="text-muted-foreground hover:text-foreground h-8 px-2 gap-1 text-xs"
+          className="text-muted-foreground hover:text-foreground md:h-8 px-2 gap-1 text-xs"
         >
           <X className="h-3.5 w-3.5" />
           <span>Clear</span>

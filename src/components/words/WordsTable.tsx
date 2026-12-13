@@ -313,7 +313,7 @@ export function WordsTable({
                           variant="ghost"
                           size="sm"
                           onClick={() => onRestoreWord?.(word)}
-                          className="min-h-[40px] px-3 text-muted-foreground hover:text-primary touch-manipulation"
+                          className="min-h-[44px] px-3 text-muted-foreground hover:text-primary touch-manipulation"
                           title="Restore word"
                         >
                           <RotateCcw className="h-4 w-4" />
@@ -324,7 +324,7 @@ export function WordsTable({
                           variant="ghost"
                           size="sm"
                           onClick={() => onPermanentDeleteWord?.(word)}
-                          className="min-h-[40px] px-3 text-muted-foreground hover:text-destructive touch-manipulation"
+                          className="min-h-[44px] px-3 text-muted-foreground hover:text-destructive touch-manipulation"
                           title="Delete forever"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -337,7 +337,7 @@ export function WordsTable({
                           variant="ghost"
                           size="sm"
                           onClick={() => onEditWord?.(word)}
-                          className="min-h-[40px] px-3 text-muted-foreground hover:text-foreground touch-manipulation"
+                          className="min-h-[44px] px-3 text-muted-foreground hover:text-foreground touch-manipulation"
                           title="Edit word"
                         >
                           <Pencil className="h-4 w-4" />
@@ -348,7 +348,7 @@ export function WordsTable({
                             variant="ghost"
                             size="sm"
                             onClick={() => onRemoveFromFolder?.(word)}
-                            className="min-h-[40px] px-3 text-muted-foreground hover:text-recall-hard touch-manipulation"
+                            className="min-h-[44px] px-3 text-muted-foreground hover:text-recall-hard touch-manipulation"
                             title="Remove from folder"
                           >
                             <FolderMinus className="h-4 w-4" />
@@ -359,7 +359,7 @@ export function WordsTable({
                           variant="ghost"
                           size="sm"
                           onClick={() => onDeleteWord?.(word)}
-                          className="min-h-[40px] px-3 text-muted-foreground hover:text-destructive touch-manipulation"
+                          className="min-h-[44px] px-3 text-muted-foreground hover:text-destructive touch-manipulation"
                           title="Delete word"
                         >
                           <Trash2 className="h-4 w-4" />
