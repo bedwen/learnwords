@@ -463,6 +463,86 @@ describe('LocalRepository & Autonomous Client-Side Storage', () => {
       expect(summary.activityDays).toBeDefined();
       expect(summary.activityDays!.length).toBeGreaterThan(90);
     });
+
+    it('computes dueSentences matching getStudyQueue and caps activeDaysLast90 at trailing 90 calendar days', async () => {
+      const futureIso = new Date(Date.now() + 7 * 86400000).toISOString();
+      const pastIso = new Date(Date.now() - 3600000).toISOString();
+
+      // Eligible sentence due (word not due)
+      const w1 = await repo.createWord({
+        word: 'lucid',
+        meaning: 'clear',
+        level: 'C1',
+        example_sentence: 'Her argument was lucid.',
+        example_translation: '她的论点很清晰。',
+      });
+      await adapter.put<LearningState>('learning_states', {
+        ...w1.learning_state,
+        mastery: 2,
+        next_review: futureIso,
+        sentence_mastery: 1,
+        sentence_next_review: pastIso,
+      });
+
+      // Eligible sentence NOT due
+      const w2 = await repo.createWord({
+        word: 'vivid',
+        meaning: 'bright',
+        level: 'B2',
+        example_sentence: 'A vivid memory remained.',
+        example_translation: '一段生动的记忆留了下来。',
+      });
+      await adapter.put<LearningState>('learning_states', {
+        ...w2.learning_state,
+        mastery: 2,
+        next_review: futureIso,
+        sentence_mastery: 2,
+        sentence_next_review: futureIso,
+      });
+
+      // Missing translation -> not eligible
+      const w3 = await repo.createWord({
+        word: 'terse',
+        meaning: 'brief',
+        level: 'C1',
+        example_sentence: 'A terse reply.',
+        example_translation: '  ',
+      });
+      await adapter.put<LearningState>('learning_states', {
+        ...w3.learning_state,
+        mastery: 2,
+        next_review: futureIso,
+      });
+
+      // Seed 1 review per day for 97 days
+      const now = new Date();
+      for (let i = 0; i < 97; i++) {
+        const d = new Date(now);
+        d.setUTCDate(d.getUTCDate() - i);
+        await adapter.put<LocalReviewHistoryRecord>('review_history', {
+          id: `local-rev-97-${i}`,
+          sync_id: `sync-local-rev-97-${i}`,
+          word_id: w1.id,
+          rating: 'good',
+          mastery_before: 1,
+          mastery_after: 2,
+          interval_step_before: 1,
+          interval_step_after: 2,
+          reviewed_at: d.toISOString(),
+        });
+      }
+
+      const summary = await repo.getHomeSummary();
+      const sentenceQueue = await repo.getStudyQueue(50, undefined, 'sentences');
+
+      expect(summary.dueForReview).toBe(0);
+      expect(summary.dueSentences).toBe(1);
+      expect(summary.dueSentences).toBe(sentenceQueue.length);
+      expect(summary.activityDays!.length).toBeGreaterThanOrEqual(92);
+      expect(summary.activeDaysLast90).toBe(90);
+      // 90 trailing-day reviews + 3 words added today = 93
+      expect(summary.totalContributionsLast90).toBe(93);
+    });
   });
 
   describe('Backend Hydration Utility (syncHydrator)', () => {

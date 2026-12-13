@@ -51,14 +51,25 @@ function getErrorMessage(err: unknown, fallback: string): string {
 }
 
 const VALID_CEFR_LEVELS = new Set<string>(['A1', 'A2', 'B1', 'B2', 'C1', 'C2']);
+const VALID_STATUSES = new Set<string>(['New', 'Learning', 'Familiar', 'Strong', 'Mastered']);
+
+export function parseWordsUrlFilters(params: URLSearchParams) {
+  const rawLevel = params.get('level');
+  const level = rawLevel && VALID_CEFR_LEVELS.has(rawLevel) ? rawLevel : '';
+  const rawStatus = params.get('status');
+  const status = rawStatus && VALID_STATUSES.has(rawStatus) ? rawStatus : '';
+  const rawSearch = params.get('search') ?? '';
+  const search = rawSearch.trim().length > 0 ? rawSearch : '';
+  const hasAnyFilter = Boolean(level || status || search);
+  return { level, status, search, hasAnyFilter };
+}
 
 export function Words() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const toast = useToast();
 
-  const initialUrlLevel = searchParams.get('level');
-  const validInitialLevel = initialUrlLevel && VALID_CEFR_LEVELS.has(initialUrlLevel) ? initialUrlLevel : '';
+  const initialUrlFilters = parseWordsUrlFilters(searchParams);
 
   // Folder data
   const cachedFolders = getCached<FolderListResponse>('folders_list');
@@ -68,9 +79,9 @@ export function Words() {
   const [trashCount, setTrashCount] = useState(0);
   const [foldersLoading, setFoldersLoading] = useState(!cachedFolders);
 
-  // Current view: null = folder grid, 'all' = all words (e.g. from CEFR filter), string = specific folder ID, 'ungrouped' = ungrouped, 'trash' = trash bin
-  const [activeFolderId, setActiveFolderId] = useState<string | null>(validInitialLevel ? 'all' : null);
-  const [activeFolderName, setActiveFolderName] = useState(validInitialLevel ? 'All Words' : '');
+  // Current view: null = folder grid, 'all' = all words (e.g. from CEFR/status/search filter), string = specific folder ID, 'ungrouped' = ungrouped, 'trash' = trash bin
+  const [activeFolderId, setActiveFolderId] = useState<string | null>(initialUrlFilters.hasAnyFilter ? 'all' : null);
+  const [activeFolderName, setActiveFolderName] = useState(initialUrlFilters.hasAnyFilter ? 'All Words' : '');
 
   // Word data (Layer 2)
   const [words, setWords] = useState<WordWithState[]>([]);
@@ -78,19 +89,23 @@ export function Words() {
   const [error, setError] = useState<string | null>(null);
 
   // Filters (persistent across Layer 1 & Layer 2)
-  const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [search, setSearch] = useState(initialUrlFilters.search);
+  const [debouncedSearch, setDebouncedSearch] = useState(initialUrlFilters.search);
   const [enteredViaGlobalSearch, setEnteredViaGlobalSearch] = useState(false);
-  const [level, setLevel] = useState(validInitialLevel);
-  const [status, setStatus] = useState('');
+  const [level, setLevel] = useState(initialUrlFilters.level);
+  const [status, setStatus] = useState(initialUrlFilters.status);
 
-  // Sync with ?level= query parameter (e.g. navigating from Home CEFR Progression)
+  // Sync with ?level=, ?status=, and ?search= query parameters (e.g. navigating from Home or Statistics)
   useEffect(() => {
-    const urlLevel = searchParams.get('level');
-    if (urlLevel && VALID_CEFR_LEVELS.has(urlLevel)) {
+    const parsed = parseWordsUrlFilters(searchParams);
+    if (parsed.hasAnyFilter) {
       setActiveFolderId('all');
       setActiveFolderName('All Words');
-      setLevel(urlLevel);
+      setEnteredViaGlobalSearch(false);
+      setLevel(parsed.level);
+      setStatus(parsed.status);
+      setSearch(parsed.search);
+      setDebouncedSearch(parsed.search);
     }
   }, [searchParams]);
 
@@ -212,11 +227,15 @@ export function Words() {
 
   const clearSelection = () => setSelectedWordIds(new Set());
 
-  // Navigation handlers
-  const openFolder = (folderId: string, folderName: string) => {
-    if (searchParams.has('level')) {
+  const clearUrlFilterParams = () => {
+    if (searchParams.has('level') || searchParams.has('status') || searchParams.has('search')) {
       setSearchParams({}, { replace: true });
     }
+  };
+
+  // Navigation handlers
+  const openFolder = (folderId: string, folderName: string) => {
+    clearUrlFilterParams();
     setActiveFolderId(folderId);
     setActiveFolderName(folderName);
     setSearch('');
@@ -230,9 +249,7 @@ export function Words() {
   const handleSearchChange = (value: string) => {
     setSearch(value);
     if (activeFolderId === null && value.trim().length > 0) {
-      if (searchParams.has('level')) {
-        setSearchParams({}, { replace: true });
-      }
+      clearUrlFilterParams();
       setEnteredViaGlobalSearch(true);
       setActiveFolderId('all');
       setActiveFolderName('All Words');
@@ -252,6 +269,7 @@ export function Words() {
   };
 
   const handleResetFilters = () => {
+    clearUrlFilterParams();
     setSearch('');
     setDebouncedSearch('');
     setLevel('');
@@ -267,9 +285,7 @@ export function Words() {
   };
 
   const goBack = () => {
-    if (searchParams.has('level')) {
-      setSearchParams({}, { replace: true });
-    }
+    clearUrlFilterParams();
     setActiveFolderId(null);
     setActiveFolderName('');
     setSearch('');

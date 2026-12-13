@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowUpRight, CheckCircle2 } from 'lucide-react';
 import { DetailedStats } from '../types';
 import { getDetailedStats } from '../api/home';
 import { getCached, setCached } from '../api/cache';
@@ -8,6 +9,7 @@ import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '../co
 import { Progress } from '../components/ui/Progress';
 
 export function Statistics() {
+  const navigate = useNavigate();
   const cachedStats = getCached<DetailedStats>('detailed_stats');
   const [stats, setStats] = useState<DetailedStats | null>(cachedStats);
   const [loading, setLoading] = useState(!cachedStats);
@@ -116,14 +118,19 @@ export function Statistics() {
             <CardTitle className="font-serif text-lg font-medium">CEFR Level Distribution</CardTitle>
             <CardDescription>Vocabulary across proficiency bands</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-1">
             {['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((level) => {
               const stat = stats.cefrDistribution.find((d) => d.level === level);
               const count = stat ? stat.count : 0;
               const percentage = stats.totalWords > 0 ? Math.round((count / stats.totalWords) * 100) : 0;
 
               return (
-                <div key={level} className="space-y-1.5">
+                <button
+                  key={level}
+                  type="button"
+                  onClick={() => navigate(`/words?level=${level}`)}
+                  className="w-full min-h-[44px] md:min-h-0 -mx-2 px-2 py-2 rounded-lg text-left space-y-1.5 hover:bg-secondary/40 transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
                   <div className="flex items-center justify-between text-xs tabular-nums">
                     <div className="flex items-center gap-2.5">
                       <span className="w-6 font-semibold text-foreground">{level}</span>
@@ -139,7 +146,7 @@ export function Statistics() {
                     className="h-1.5 bg-secondary"
                     indicatorClassName="bg-primary"
                   />
-                </div>
+                </button>
               );
             })}
           </CardContent>
@@ -151,7 +158,7 @@ export function Statistics() {
             <CardTitle className="font-serif text-lg font-medium">Learning Stages</CardTitle>
             <CardDescription>Distribution across spaced repetition maturity</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-1">
             {[
               { label: 'New', val: 0, color: 'bg-muted-foreground/45' },
               { label: 'Learning', val: 1, color: 'bg-recall-hard' },
@@ -164,7 +171,12 @@ export function Statistics() {
               const percentage = stats.totalWords > 0 ? Math.round((count / stats.totalWords) * 100) : 0;
 
               return (
-                <div key={m.val} className="space-y-1.5">
+                <button
+                  key={m.val}
+                  type="button"
+                  onClick={() => navigate(`/words?status=${m.label}`)}
+                  className="w-full min-h-[44px] md:min-h-0 -mx-2 px-2 py-2 rounded-lg text-left space-y-1.5 hover:bg-secondary/40 transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
                   <div className="flex items-center justify-between text-xs tabular-nums">
                     <div className="flex items-center gap-2.5">
                       <span className="w-16 font-medium text-foreground">{m.label}</span>
@@ -180,7 +192,7 @@ export function Statistics() {
                     className="h-1.5 bg-secondary"
                     indicatorClassName={m.color}
                   />
-                </div>
+                </button>
               );
             })}
           </CardContent>
@@ -203,21 +215,32 @@ export function Statistics() {
                 </p>
               ) : (
                 stats.recentReviews.map((r, i) => (
-                  <div key={i} className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-secondary/35 transition-colors">
+                  <div key={i} className="px-5 py-2.5 flex items-center justify-between gap-3 hover:bg-secondary/35 transition-colors">
                     <div className="flex items-baseline gap-2.5 min-w-0">
-                      <span className="font-serif font-medium text-base text-foreground truncate">
+                      <span className="font-serif font-medium text-base text-foreground truncate select-text cursor-text">
                         {r.word}
                       </span>
                       <span className="text-[11px] font-medium text-muted-foreground shrink-0">
                         {r.level}
                       </span>
                     </div>
-                    <Badge
-                      variant={getRatingBadgeVariant(r.rating) as any}
-                      className="capitalize text-[11px] font-semibold px-2.5 py-0.5 shrink-0"
-                    >
-                      {r.rating}
-                    </Badge>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Badge
+                        variant={getRatingBadgeVariant(r.rating) as any}
+                        className="capitalize text-[11px] font-semibold px-2.5 py-0.5 shrink-0"
+                      >
+                        {r.rating}
+                      </Badge>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/words?search=${encodeURIComponent(r.word)}`)}
+                        aria-label={`View ${r.word} in Words`}
+                        title={`View ${r.word} in Words`}
+                        className="inline-flex items-center justify-center h-11 w-11 md:h-8 md:w-8 -mr-2 md:mr-0 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors shrink-0 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
                 ))
               )}
@@ -241,9 +264,9 @@ export function Statistics() {
                 </div>
               ) : (
                 stats.difficultWords.map((w) => (
-                  <div key={w.id} className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-secondary/35 transition-colors">
+                  <div key={w.id} className="px-5 py-2.5 flex items-center justify-between gap-3 hover:bg-secondary/35 transition-colors">
                     <div className="space-y-0.5 min-w-0">
-                      <p className="font-serif font-medium text-base text-foreground truncate">
+                      <p className="font-serif font-medium text-base text-foreground truncate select-text cursor-text">
                         {w.word}
                       </p>
                       <p className="text-xs text-muted-foreground tabular-nums">
@@ -254,9 +277,20 @@ export function Statistics() {
                         {w.learning_state.correct_count} recalled
                       </p>
                     </div>
-                    <span className="text-xs font-medium text-muted-foreground shrink-0">
-                      {w.level}
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-xs font-medium text-muted-foreground shrink-0">
+                        {w.level}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/words?search=${encodeURIComponent(w.word)}`)}
+                        aria-label={`View ${w.word} in Words`}
+                        title={`View ${w.word} in Words`}
+                        className="inline-flex items-center justify-center h-11 w-11 md:h-8 md:w-8 -mr-2 md:mr-0 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors shrink-0 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
                 ))
               )}
