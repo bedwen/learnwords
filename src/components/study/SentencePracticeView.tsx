@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -16,6 +16,8 @@ import {
 } from '../../types';
 import { isMobileApp } from '../../platform';
 import { speakText, stopSpeech } from '../../lib/speech';
+import { diffSentenceWords, containsTargetWord } from '../../learning/sentenceDiff';
+import { buildSentenceHints, getNextHintButtonLabel } from '../../learning/sentenceHints';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { SrsRatingBar } from './SrsRatingBar';
@@ -39,6 +41,90 @@ export function shouldAutoFocusSentenceInput(): boolean {
   }
   return true;
 }
+export interface SentenceKeyEventLike {
+  key: string;
+  code?: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+}
+
+export interface SentenceKeyContext {
+  isTextInput: boolean;
+  isPracticeTextarea: boolean;
+  isRevealed: boolean;
+  submitting: boolean;
+  hasWord: boolean;
+  direction: SentencePracticeDirection;
+  canShowMoreHints: boolean;
+}
+
+export type SentenceKeyAction =
+  | { type: 'hint'; preventDefault: boolean }
+  | { type: 'speak'; preventDefault: boolean }
+  | { type: 'rate'; rating: ReviewRating; preventDefault: boolean }
+  | null;
+
+/**
+ * Pure keyboard shortcut resolver for SentencePracticeView.
+ * - Alt+H reveals hints before reveal in Translation -> Sentence mode (including inside the textarea).
+ * - Plain H reveals hints before reveal when focus is outside text inputs.
+ * - Rating keys 1-4 ignore events when Ctrl, Meta/Cmd, or Alt modifiers are active.
+ */
+export function resolveSentenceKeyAction(
+  e: SentenceKeyEventLike,
+  ctx: SentenceKeyContext
+): SentenceKeyAction {
+  if (!ctx.hasWord) return null;
+
+  const isAltH =
+    e.altKey &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    (e.key.toLowerCase() === 'h' || e.code === 'KeyH');
+
+  if (
+    isAltH &&
+    !ctx.isRevealed &&
+    ctx.direction === 'translation_to_sentence' &&
+    (!ctx.isTextInput || ctx.isPracticeTextarea)
+  ) {
+    return { type: 'hint', preventDefault: true };
+  }
+
+  if (ctx.isTextInput) {
+    return null;
+  }
+
+  if (e.ctrlKey || e.metaKey || e.altKey) {
+    return null;
+  }
+
+  const lowerKey = e.key.toLowerCase();
+
+  if (
+    !ctx.isRevealed &&
+    ctx.direction === 'translation_to_sentence' &&
+    ctx.canShowMoreHints &&
+    lowerKey === 'h'
+  ) {
+    return { type: 'hint', preventDefault: true };
+  }
+
+  if (lowerKey === 'a') {
+    return { type: 'speak', preventDefault: true };
+  }
+
+  if (ctx.isRevealed && !ctx.submitting) {
+    if (e.key === '1') return { type: 'rate', rating: 'again', preventDefault: true };
+    if (e.key === '2') return { type: 'rate', rating: 'hard', preventDefault: true };
+    if (e.key === '3') return { type: 'rate', rating: 'good', preventDefault: true };
+    if (e.key === '4') return { type: 'rate', rating: 'easy', preventDefault: true };
+  }
+
+  return null;
+}
+
 interface SentencePracticeViewProps {
   queue: WordWithState[];
   folders: Folder[];
@@ -80,12 +166,16 @@ export function SentencePracticeView({
 
   const [input, setInput] = useState('');
   const [isRevealed, setIsRevealed] = useState(defaultRevealed);
-  const [hintLevel, setHintLevel] = useState<0 | 1 | 2>(0);
+  const [hintLevel, setHintLevel] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastRestoreKeyRef = useRef(restoreRevealedKey);
 
   const currentWord = queue[0];
+  const hintSteps = useMemo(
+    () => buildSentenceHints(currentWord),
+    [currentWord?.word, currentWord?.part_of_speech]
+  );
 
   // Stop any active speech when unmounting
   useEffect(() => () => stopSpeech(), []);
@@ -131,8 +221,8 @@ export function SentencePracticeView({
   }, [isRevealed, queue.length]);
 
   const handleShowHint = useCallback(() => {
-    setHintLevel((prev) => (prev < 2 ? ((prev + 1) as 1 | 2) : 2));
-  }, []);
+    setHintLevel((prev) => (prev < hintSteps.length ? prev + 1 : prev));
+  }, [hintSteps.length]);
 
   const handleRatingSubmit = useCallback(
     async (rating: ReviewRating) => {
@@ -157,18 +247,32 @@ export function SentencePracticeView({
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName ?? '';
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || target?.isContentEditable) {
+      const isTextInput =
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || Boolean(target?.isContentEditable);
+      const isPracticeTextarea = target !== null && target === textareaRef.current;
+
+      const action = resolveSentenceKeyAction(e, {
+        isTextInput,
+        isPracticeTextarea,
+        isRevealed,
+        submitting,
+        hasWord: Boolean(currentWord && queue.length > 0),
+        direction,
+        canShowMoreHints: hintLevel < hintSteps.length,
+      });
+
+      if (!action) return;
+
+      if (action.preventDefault) {
+        e.preventDefault();
+      }
+
+      if (action.type === 'hint') {
+        handleShowHint();
         return;
       }
 
-      if (
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey &&
-        e.key.toLowerCase() === 'a' &&
-        currentWord
-      ) {
-        e.preventDefault();
+      if (action.type === 'speak' && currentWord) {
         if (direction === 'sentence_to_translation' && currentWord.example_sentence) {
           speakText(currentWord.example_sentence, { lang: 'en-US' });
         } else if (isRevealed && currentWord.example_sentence) {
@@ -179,26 +283,24 @@ export function SentencePracticeView({
         return;
       }
 
-      if (isRevealed && !submitting && queue.length > 0) {
-        if (e.key === '1') {
-          e.preventDefault();
-          handleRatingSubmit('again');
-        } else if (e.key === '2') {
-          e.preventDefault();
-          handleRatingSubmit('hard');
-        } else if (e.key === '3') {
-          e.preventDefault();
-          handleRatingSubmit('good');
-        } else if (e.key === '4') {
-          e.preventDefault();
-          handleRatingSubmit('easy');
-        }
+      if (action.type === 'rate') {
+        handleRatingSubmit(action.rating);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isRevealed, submitting, queue.length, handleRatingSubmit, currentWord, direction]);
+  }, [
+    isRevealed,
+    submitting,
+    queue.length,
+    handleRatingSubmit,
+    handleShowHint,
+    currentWord,
+    direction,
+    hintLevel,
+    hintSteps.length,
+  ]);
 
   const getWordFolderLabels = (word: WordWithState): string => {
     if (!word.folderIds || word.folderIds.length === 0) {
@@ -267,6 +369,22 @@ export function SentencePracticeView({
   const sentenceIntervalStep =
     currentWord.learning_state.sentence_interval_step ?? currentWord.learning_state.interval_step;
 
+  const revealedHints = hintSteps.slice(0, hintLevel);
+  const posHint = revealedHints.find((step) => step.kind === 'part_of_speech');
+  const maskedHint = revealedHints.find((step) => step.kind === 'masked_word');
+  const targetWordHint = revealedHints.find((step) => step.kind === 'target_word');
+  const nextHintLabel = getNextHintButtonLabel(hintSteps, hintLevel);
+
+  const hasUserInput = input.trim().length > 0;
+  const sentenceDiff =
+    isRevealed && hasUserInput && referenceAnswer
+      ? diffSentenceWords(referenceAnswer, input)
+      : null;
+  const targetWordUsed =
+    isRevealed && direction === 'translation_to_sentence'
+      ? containsTargetWord(input, currentWord.word)
+      : false;
+
   return (
     <div className="flex flex-col items-center w-full max-w-[640px] mx-auto space-y-3 sm:space-y-4">
       {/* Direction Selector */}
@@ -334,32 +452,43 @@ export function SentencePracticeView({
                 )}
               </span>
             ) : (
-              <div className="flex items-center gap-2" data-testid="sentence-hint-controls">
-                {hintLevel >= 1 && (
+              <div className="flex flex-wrap items-center justify-end gap-2" data-testid="sentence-hint-controls">
+                {posHint && (
                   <span
                     className="text-muted-foreground font-serif italic"
                     data-testid="sentence-hint-pos"
                   >
-                    {currentWord.part_of_speech || 'Part of speech unavailable'}
+                    {posHint.value}
                   </span>
                 )}
-                {hintLevel === 2 ? (
+                {maskedHint && !targetWordHint && (
+                  <span
+                    className="text-foreground font-mono text-xs tracking-wider select-text"
+                    data-testid="sentence-hint-masked"
+                  >
+                    {posHint ? '· ' : ''}
+                    {maskedHint.value}
+                  </span>
+                )}
+                {targetWordHint ? (
                   <span className="text-muted-foreground" data-testid="sentence-hint-word">
-                    · Target:{' '}
+                    {posHint ? '· ' : ''}Target:{' '}
                     <strong className="font-serif font-medium text-foreground text-sm select-text">
-                      {currentWord.word}
+                      {targetWordHint.value}
                     </strong>
                   </span>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={handleShowHint}
-                    data-testid="btn-show-hint"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/70 border border-border/80 transition-colors cursor-pointer touch-manipulation"
-                  >
-                    <Lightbulb className="h-3.5 w-3.5" />
-                    <span>{hintLevel === 0 ? 'Show hint' : 'Show target word'}</span>
-                  </button>
+                  nextHintLabel && (
+                    <button
+                      type="button"
+                      onClick={handleShowHint}
+                      data-testid="btn-show-hint"
+                      className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/70 border border-border/80 transition-colors cursor-pointer touch-manipulation"
+                    >
+                      <Lightbulb className="h-3.5 w-3.5 shrink-0" />
+                      <span>{nextHintLabel}</span>
+                    </button>
+                  )
                 )}
               </div>
             )}
@@ -411,8 +540,18 @@ export function SentencePracticeView({
             />
 
             <div className="flex items-center justify-between gap-3">
-              <span className="text-xs text-muted-foreground hidden sm:inline-block">
-                Press <kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[11px] font-sans text-foreground">Enter</kbd> to check
+              <span className="text-xs text-muted-foreground hidden sm:inline-flex items-center gap-1.5">
+                <span>
+                  Press <kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[11px] font-sans text-foreground">Enter</kbd> to check
+                </span>
+                {direction === 'translation_to_sentence' && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span data-testid="desktop-hint-shortcut">
+                      <kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[11px] font-sans text-foreground">Alt+H</kbd> for hint
+                    </span>
+                  </>
+                )}
               </span>
               <Button
                 variant="primary"
@@ -452,17 +591,72 @@ export function SentencePracticeView({
                     </button>
                   )}
                 </div>
-                <p className="font-serif text-base text-foreground leading-relaxed select-text">
-                  {referenceAnswer}
+                <p
+                  className="font-serif text-base text-foreground leading-relaxed select-text"
+                  data-testid="reference-answer-text"
+                >
+                  {sentenceDiff
+                    ? sentenceDiff.referenceSpans.map((span, idx) => (
+                        <React.Fragment key={idx}>
+                          {idx > 0 ? ' ' : ''}
+                          {span.status === 'missing' ? (
+                            <span
+                              data-diff="missing"
+                              className="bg-recall-good/20 text-foreground underline decoration-recall-good/60 decoration-1 underline-offset-[3px] px-1 py-0.5 rounded"
+                            >
+                              {span.text}
+                            </span>
+                          ) : (
+                            span.text
+                          )}
+                        </React.Fragment>
+                      ))
+                    : referenceAnswer}
                 </p>
               </div>
 
               <div className="p-3 sm:p-4 rounded-xl bg-secondary/50 border border-border space-y-1.5">
-                <div className="text-xs font-medium text-muted-foreground">
-                  Your Answer
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-muted-foreground">Your Answer</span>
+                  {direction === 'translation_to_sentence' && (
+                    <span
+                      data-testid="target-word-status"
+                      data-status={targetWordUsed ? 'present' : 'missing'}
+                      className={`font-medium ${
+                        targetWordUsed ? 'text-recall-good' : 'text-recall-hard'
+                      }`}
+                    >
+                      {targetWordUsed ? 'Target word used' : 'Target word missing'}
+                    </span>
+                  )}
                 </div>
-                <p className="text-sm sm:text-base text-foreground break-words leading-relaxed select-text">
-                  {input.trim() ? input : <span className="text-muted-foreground italic">(No text entered)</span>}
+                <p
+                  className="text-sm sm:text-base text-foreground break-words leading-relaxed select-text"
+                  data-testid="user-answer-text"
+                >
+                  {hasUserInput ? (
+                    sentenceDiff ? (
+                      sentenceDiff.answerSpans.map((span, idx) => (
+                        <React.Fragment key={idx}>
+                          {idx > 0 ? ' ' : ''}
+                          {span.status === 'extra' ? (
+                            <span
+                              data-diff="extra"
+                              className="bg-recall-again/15 text-recall-again line-through decoration-recall-again/60 px-1 py-0.5 rounded"
+                            >
+                              {span.text}
+                            </span>
+                          ) : (
+                            span.text
+                          )}
+                        </React.Fragment>
+                      ))
+                    ) : (
+                      input
+                    )
+                  ) : (
+                    <span className="text-muted-foreground italic">(No text entered)</span>
+                  )}
                 </p>
               </div>
             </div>
