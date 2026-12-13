@@ -4,8 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="description" content="LearnWords — Personal English vocabulary learning application" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F9F7F2" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#141716" />
+    <meta name="theme-color" content="#F9F7F2" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="LearnWords" />
@@ -21,6 +20,8 @@
             t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
           }
           if (t === 'dark') document.documentElement.classList.add('dark');
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (m) m.setAttribute('content', t === 'dark' ? '#141716' : '#F9F7F2');
         } catch (e) {}
       })();
     </script>

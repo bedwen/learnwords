@@ -21,7 +21,6 @@
     "@capacitor/android": "8.5.3",
     "@capacitor/app": "^8.1.2",
     "@capacitor/core": "8.5.3",
-    "@capacitor/status-bar": "^8.0.4",
     "@fontsource/inter": "^5.3.2",
     "@fontsource/lora": "^5.3.1",
     "@radix-ui/react-dialog": "^1.2.0",
