@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { HomeService } from '../services/home';
 import { normalizeNewWordLimit } from '../../src/learning/studyQueue';
+import { normalizeTimeZone } from '../../src/learning/activityCalendar';
 
 const router = Router();
 
@@ -8,7 +9,9 @@ const router = Router();
 router.get('/summary', (req, res) => {
   try {
     const newLimit = normalizeNewWordLimit(req.query.newLimit as string | undefined);
-    const summary = HomeService.getHomeSummary(newLimit);
+    const rawTz = typeof req.query.tz === 'string' ? req.query.tz : undefined;
+    const timeZone = normalizeTimeZone(rawTz);
+    const summary = HomeService.getHomeSummary(newLimit, timeZone);
     res.json(summary);
   } catch (error) {
     console.error('Error fetching home summary:', error);
