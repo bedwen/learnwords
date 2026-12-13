@@ -112,12 +112,13 @@ export function hasActiveStudyProgress(
  * and missed-words collection for a single rating action.
  *
  * - Initial scheduled attempts (`sessionKind === 'scheduled'` and `retryCount === 0`)
- *   submit a review to persistence and regress in-memory interval_step on `again`.
+ *   submit a review to persistence and reset in-memory interval_step to 0 on `again`.
  * - Re-drill attempts (`retryCount >= 1`) and `practice` sessions never submit reviews
  *   and never regress `interval_step` or `sentence_interval_step` in memory.
  * - Initial attempts (`retryCount === 0`) record in `sessionReviews` and track `again`/`hard`
  *   in `missedWords` for local progress and `SessionSummary`.
- * - Rating `again` re-inserts the card 2 to 3 positions ahead while `retryCount < MAX_REDRILL_RETRIES` (2).
+ * - Rating `again` re-inserts the card 2 to 3 positions ahead while `retryCount < MAX_REDRILL_RETRIES` (2)
+ *   and at least one other card remains in the queue (`rest.length > 0`).
  */
 export function applyStudyRating(
   state: StudySessionState,
@@ -159,24 +160,17 @@ export function applyStudyRating(
   let nextQueue = rest;
   let wasRequeued = false;
 
-  if (rating === 'again' && retryCount < MAX_REDRILL_RETRIES) {
+  if (rating === 'again' && retryCount < MAX_REDRILL_RETRIES && rest.length > 0) {
     let requeuedWord: WordWithState = currentWord;
 
     if (shouldSubmitReview) {
-      const currentStep =
-        mode === 'sentences'
-          ? (currentWord.learning_state.sentence_interval_step ??
-              currentWord.learning_state.interval_step)
-          : currentWord.learning_state.interval_step;
-      const regressedStep = Math.max(0, currentStep - 1);
-
       requeuedWord = {
         ...currentWord,
         learning_state: {
           ...currentWord.learning_state,
           ...(mode === 'sentences'
-            ? { sentence_interval_step: regressedStep }
-            : { interval_step: regressedStep }),
+            ? { sentence_interval_step: 0 }
+            : { interval_step: 0 }),
         },
       };
     }

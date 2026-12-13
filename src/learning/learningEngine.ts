@@ -50,10 +50,10 @@ export function previewIntervals(
   const clamped = Math.min(maxStep, Math.max(0, Math.floor(intervalStep || 0)));
   const canRequeue = options?.canRequeue !== false;
 
+  const againBase = `${INTERVAL_STEPS_DAYS[0]}d`;
+
   return {
-    again: canRequeue
-      ? 'This session'
-      : `${INTERVAL_STEPS_DAYS[Math.max(0, clamped - 1)]}d`,
+    again: canRequeue ? `${againBase} · Re-drill` : againBase,
     hard: `${INTERVAL_STEPS_DAYS[clamped]}d`,
     good: `${INTERVAL_STEPS_DAYS[Math.min(maxStep, clamped + 1)]}d`,
     easy: `${INTERVAL_STEPS_DAYS[Math.min(maxStep, clamped + 2)]}d`,
@@ -191,7 +191,7 @@ export class LearningEngine {
     // 1. Calculate new interval step based on rating
     switch (rating) {
       case 'again':
-        newIntervalStep = Math.max(0, currentIntervalStep - 1);
+        newIntervalStep = 0;
         break;
       case 'hard':
         // Stay at current step
