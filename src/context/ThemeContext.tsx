@@ -6,9 +6,20 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
+import {
+  Capacitor,
+  SystemBars,
+  SystemBarsStyle,
+  registerPlugin,
+} from '@capacitor/core';
 
 export type Theme = 'light' | 'dark';
+
+export interface NativeThemePlugin {
+  setTheme(options: { theme: Theme }): Promise<{ theme: Theme } | void>;
+}
+
+export const NativeTheme = registerPlugin<NativeThemePlugin>('NativeTheme');
 
 export const THEME_STORAGE_KEY = 'learnwords-theme';
 
@@ -57,6 +68,14 @@ export function syncNativeSystemBars(theme: Theme): void {
   try {
     Promise.resolve(SystemBars.setStyle({ style })).catch(() => {
       // Ignore on platforms where SystemBars APIs are unavailable
+    });
+  } catch {
+    // Ignore synchronous errors on unsupported platforms
+  }
+
+  try {
+    Promise.resolve(NativeTheme.setTheme({ theme })).catch(() => {
+      // Ignore on platforms where NativeTheme plugin is unavailable
     });
   } catch {
     // Ignore synchronous errors on unsupported platforms

@@ -1,8 +1,12 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
+
+const { mockNativeThemeSetTheme } = vi.hoisted(() => ({
+  mockNativeThemeSetTheme: vi.fn(() => Promise.resolve()),
+}));
 
 vi.mock('@capacitor/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@capacitor/core')>();
@@ -15,6 +19,12 @@ vi.mock('@capacitor/core', async (importOriginal) => {
     SystemBars: {
       setStyle: vi.fn(() => Promise.resolve()),
     },
+    registerPlugin: vi.fn((pluginName: string) => {
+      if (pluginName === 'NativeTheme') {
+        return { setTheme: mockNativeThemeSetTheme };
+      }
+      return actual.registerPlugin(pluginName);
+    }),
   };
 });
 
@@ -101,6 +111,7 @@ describe('syncNativeSystemBars', () => {
     syncNativeSystemBars('light');
 
     expect(SystemBars.setStyle).not.toHaveBeenCalled();
+    expect(mockNativeThemeSetTheme).not.toHaveBeenCalled();
   });
 
   it('calls SystemBars.setStyle with Dark/Light without restricting bar on native platforms', () => {
@@ -111,16 +122,21 @@ describe('syncNativeSystemBars', () => {
     expect(setStyleMock).toHaveBeenCalledTimes(1);
     expect(setStyleMock).toHaveBeenLastCalledWith({ style: SystemBarsStyle.Dark });
     expect(setStyleMock.mock.calls[0][0]).not.toHaveProperty('bar');
+    expect(mockNativeThemeSetTheme).toHaveBeenCalledTimes(1);
+    expect(mockNativeThemeSetTheme).toHaveBeenLastCalledWith({ theme: 'dark' });
 
     syncNativeSystemBars('light');
     expect(setStyleMock).toHaveBeenCalledTimes(2);
     expect(setStyleMock).toHaveBeenLastCalledWith({ style: SystemBarsStyle.Light });
     expect(setStyleMock.mock.calls[1][0]).not.toHaveProperty('bar');
+    expect(mockNativeThemeSetTheme).toHaveBeenCalledTimes(2);
+    expect(mockNativeThemeSetTheme).toHaveBeenLastCalledWith({ theme: 'light' });
   });
 
   it('catches rejected promises and synchronous errors safely', async () => {
     vi.mocked(Capacitor.isNativePlatform).mockReturnValue(true);
     vi.mocked(SystemBars.setStyle).mockRejectedValueOnce(new Error('Unsupported'));
+    mockNativeThemeSetTheme.mockRejectedValueOnce(new Error('Unimplemented'));
 
     expect(() => syncNativeSystemBars('dark')).not.toThrow();
     await Promise.resolve();
@@ -128,7 +144,11 @@ describe('syncNativeSystemBars', () => {
     vi.mocked(SystemBars.setStyle).mockImplementationOnce(() => {
       throw new Error('Sync failure');
     });
+    mockNativeThemeSetTheme.mockImplementationOnce(() => {
+      throw new Error('NativeTheme sync failure');
+    });
     expect(() => syncNativeSystemBars('light')).not.toThrow();
+    expect(mockNativeThemeSetTheme).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -181,6 +201,62 @@ describe('Capacitor SystemBars, Android DayNight styles, and index.html configur
     expect(lightStyles).toContain('<item name="android:windowBackground">#F9F7F2</item>');
     expect(nightStyles).toContain('name="AppTheme.NoActionBar"');
     expect(nightStyles).toContain('<item name="android:windowBackground">#141716</item>');
+  });
+
+  it('configures AndroidX Theme.SplashScreen in both light and night styles and removes legacy splash.png assets', () => {
+    const resDir = resolve(process.cwd(), 'android/app/src/main/res');
+    const lightStyles = readFileSync(resolve(resDir, 'values/styles.xml'), 'utf-8');
+    const nightStyles = readFileSync(resolve(resDir, 'values-night/styles.xml'), 'utf-8');
+
+    expect(lightStyles).toContain('name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen"');
+    expect(lightStyles).toContain('<item name="windowSplashScreenBackground">#F9F7F2</item>');
+    expect(lightStyles).toContain(
+      '<item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_emblem</item>'
+    );
+    expect(lightStyles).toContain(
+      '<item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>'
+    );
+    expect(lightStyles).not.toContain('@drawable/splash');
+
+    expect(nightStyles).toContain('name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen"');
+    expect(nightStyles).toContain('<item name="windowSplashScreenBackground">#141716</item>');
+    expect(nightStyles).toContain(
+      '<item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_emblem</item>'
+    );
+    expect(nightStyles).toContain(
+      '<item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>'
+    );
+
+    expect(existsSync(resolve(resDir, 'drawable/ic_splash_emblem.xml'))).toBe(true);
+
+    const drawableDirs = readdirSync(resDir).filter((name) => name.startsWith('drawable'));
+    for (const dir of drawableDirs) {
+      expect(existsSync(resolve(resDir, dir, 'splash.png'))).toBe(false);
+    }
+  });
+
+  it('restores saved night mode and installs SplashScreen before super.onCreate while keeping uiMode in configChanges', () => {
+    const mainActivity = readFileSync(
+      resolve(process.cwd(), 'android/app/src/main/java/com/bedwen/learnwords/MainActivity.java'),
+      'utf-8'
+    );
+    const manifest = readFileSync(
+      resolve(process.cwd(), 'android/app/src/main/AndroidManifest.xml'),
+      'utf-8'
+    );
+
+    const applyNightIdx = mainActivity.indexOf('NativeThemePlugin.applySavedNightMode(this)');
+    const installSplashIdx = mainActivity.indexOf('SplashScreen.installSplashScreen(this)');
+    const registerNativeThemeIdx = mainActivity.indexOf('registerPlugin(NativeThemePlugin.class)');
+    const superOnCreateIdx = mainActivity.indexOf('super.onCreate(savedInstanceState)');
+
+    expect(applyNightIdx).toBeGreaterThan(-1);
+    expect(installSplashIdx).toBeGreaterThan(applyNightIdx);
+    expect(registerNativeThemeIdx).toBeGreaterThan(-1);
+    expect(superOnCreateIdx).toBeGreaterThan(installSplashIdx);
+    expect(superOnCreateIdx).toBeGreaterThan(registerNativeThemeIdx);
+
+    expect(manifest).toMatch(/android:configChanges="[^"]*uiMode[^"]*"/);
   });
 
   it('uses a single dynamic theme-color meta tag updated by the inline startup script in index.html', () => {

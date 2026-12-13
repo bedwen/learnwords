@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+
+    <!-- Forest-green rounded square emblem sized cleanly inside the 192dp Android 12+ splash safe circle -->
+    <path
+        android:fillColor="#244238"
+        android:pathData="M108,76 H180 A32,32 0 0 1 212,108 V180 A32,32 0 0 1 180,212 H108 A32,32 0 0 1 76,180 V108 A32,32 0 0 1 108,76 Z" />
+
+    <!-- Left fanned sage index card -->
+    <group
+        android:pivotX="144"
+        android:pivotY="148"
+        android:rotation="-12">
+        <path
+            android:fillColor="#76A391"
+            android:pathData="M108,110 H164 A8,8 0 0 1 172,118 V178 A8,8 0 0 1 164,186 H108 A8,8 0 0 1 100,178 V118 A8,8 0 0 1 108,110 Z" />
+    </group>
+
+    <!-- Right fanned ochre index card -->
+    <group
+        android:pivotX="144"
+        android:pivotY="148"
+        android:rotation="12">
+        <path
+            android:fillColor="#C88A2E"
+            android:pathData="M124,110 H180 A8,8 0 0 1 188,118 V178 A8,8 0 0 1 180,186 H124 A8,8 0 0 1 116,178 V118 A8,8 0 0 1 124,110 Z" />
+    </group>
+
+    <!-- Subtle drop shadow behind front vellum card -->
+    <path
+        android:fillColor="#26141716"
+        android:pathData="M117,108 H171 A8,8 0 0 1 179,116 V178 A8,8 0 0 1 171,186 H117 A8,8 0 0 1 109,178 V116 A8,8 0 0 1 117,108 Z" />
+
+    <!-- Front Warm Vellum index card -->
+    <path
+        android:fillColor="#F9F7F2"
+        android:pathData="M116,105 H172 A8,8 0 0 1 180,113 V175 A8,8 0 0 1 172,183 H116 A8,8 0 0 1 108,175 V113 A8,8 0 0 1 116,105 Z" />
+
+    <!-- Terracotta swallowtail bookmark ribbon -->
+    <path
+        android:fillColor="#B95A3F"
+        android:pathData="M117,105 H129 V128 L123,123 L117,128 Z" />
+
+    <!-- Serif uppercase "A" in deep forest ink -->
+    <path
+        android:fillColor="#1E3F35"
+        android:fillType="evenOdd"
+        android:pathData="M132.4,132 L135.4,132 L144.6,158.2 C145.1,159.5 145.9,160.1 147.6,160.3 L147.6,162 L137.4,162 L137.4,160.3 C139.2,160.1 139.9,159.6 139.4,158.1 L137.7,153 L127.6,153 L125.9,158.1 C125.4,159.6 126.1,160.1 128.2,160.3 L128.2,162 L120.2,162 L120.2,160.3 C121.8,160.1 122.6,159.5 123.2,158.1 Z M132.7,138.2 L128.6,150.3 L136.8,150.3 Z" />
+
+    <!-- Serif lowercase "a" in deep forest ink -->
+    <path
+        android:fillColor="#1E3F35"
+        android:fillType="evenOdd"
+        android:pathData="M150.5,146.2 C150.5,143.3 153.6,141.6 157.8,141.6 C162.4,141.6 164.8,143.6 164.8,147.8 L164.8,158.3 C164.8,159.6 165.4,160.1 166.9,160.2 L166.9,161.8 C165.8,162.1 164.4,162.3 163.3,162.3 C161.4,162.3 160.4,161.3 160.2,159.4 C158.7,161.4 156.5,162.5 154.0,162.5 C150.8,162.5 148.8,160.4 148.8,157.5 C148.8,153.6 152.2,151.6 158.8,150.5 L160.2,150.2 L160.2,147.5 C160.2,144.9 159.0,143.7 156.8,143.7 C155.1,143.7 154.1,144.5 153.9,146.1 C153.7,147.5 152.8,148.2 151.7,148.2 C150.8,148.2 150.5,147.3 150.5,146.2 Z M160.2,152.2 L158.4,152.6 C155.0,153.3 153.6,154.7 153.6,156.9 C153.6,158.7 154.7,159.8 156.3,159.8 C158.0,159.8 159.4,158.8 160.2,157.4 Z" />
+</vector>
