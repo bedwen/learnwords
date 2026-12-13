@@ -1,11 +1,65 @@
 import { syncWithLanPeer, SyncMergeResult } from '../api/data';
 import { isMobileApp } from '../platform';
 
+export type AutoSyncFailureCategory =
+  | 'in_progress'
+  | 'unconfigured'
+  | 'throttled'
+  | 'offline'
+  | 'auth'
+  | 'merge';
+
 export interface AutoSyncOutcome {
   ran: boolean;
   summary?: string;
   error?: string;
+  failureCategory?: AutoSyncFailureCategory;
   result?: SyncMergeResult;
+}
+
+/**
+ * Classifies an error thrown during LAN sync into a structured failure category
+ * so callers can distinguish expected offline drops from auth or merge errors.
+ */
+export function classifySyncError(err: unknown): AutoSyncFailureCategory {
+  const status = typeof (err as { status?: unknown })?.status === 'number'
+    ? (err as { status: number }).status
+    : undefined;
+  if (status === 401 || status === 403) {
+    return 'auth';
+  }
+
+  const name = typeof (err as { name?: unknown })?.name === 'string'
+    ? (err as { name: string }).name
+    : '';
+  const message = typeof (err as { message?: unknown })?.message === 'string'
+    ? (err as { message: string }).message
+    : '';
+
+  if (/\b(401|403)\b|unauthorized|forbidden|pairing token|invalid token|revoked/i.test(message)) {
+    return 'auth';
+  }
+
+  if (
+    name === 'AbortError' ||
+    /failed to fetch|networkerror|network request failed|load failed|err_network|econnrefused|etimedout|offline|unreachable|aborted|network disconnected/i.test(
+      message
+    )
+  ) {
+    return 'offline';
+  }
+
+  return 'merge';
+}
+
+/**
+ * Returns true only for actionable sync failures that should be surfaced to the user
+ * (revoked/expired tokens or unexpected merge/server failures), staying quiet when
+ * offline, unconfigured, throttled, or already running.
+ */
+export function shouldNotifyAutoSyncFailure(outcome: AutoSyncOutcome): boolean {
+  if (outcome.ran) return false;
+  return outcome.failureCategory === 'auth' || outcome.failureCategory === 'merge';
 }
 
 export const PEER_URL_KEY = 'learnwords-peer-url';
@@ -170,12 +224,12 @@ export async function verifyPeerConnection(
 export async function autoSync(options?: { force?: boolean }): Promise<AutoSyncOutcome> {
   // Concurrency guard: prevent overlapping runs
   if (isSyncRunning) {
-    return { ran: false, error: 'Sync already in progress' };
+    return { ran: false, error: 'Sync already in progress', failureCategory: 'in_progress' };
   }
 
   const peerUrl = getStoredPeerUrl();
   if (!peerUrl) {
-    return { ran: false, error: 'No peer URL configured' };
+    return { ran: false, error: 'No peer URL configured', failureCategory: 'unconfigured' };
   }
 
   const peerToken = getStoredPeerToken();
@@ -187,7 +241,11 @@ export async function autoSync(options?: { force?: boolean }): Promise<AutoSyncO
     if (lastAttemptStr) {
       const lastAttempt = parseInt(lastAttemptStr, 10);
       if (!Number.isNaN(lastAttempt) && now - lastAttempt < THROTTLE_INTERVAL_MS) {
-        return { ran: false, error: 'Throttled: less than 30s since last attempt' };
+        return {
+          ran: false,
+          error: 'Throttled: less than 30s since last attempt',
+          failureCategory: 'throttled',
+        };
       }
     }
   }
@@ -202,7 +260,11 @@ export async function autoSync(options?: { force?: boolean }): Promise<AutoSyncO
     const isHealthy = await checkPeerHealth(peerUrl, HEALTH_CHECK_TIMEOUT_MS, peerToken);
     if (!isHealthy) {
       // Fails silently when PC is offline/unreachable
-      return { ran: false, error: 'Peer is offline or unreachable' };
+      return {
+        ran: false,
+        error: 'Peer is offline or unreachable',
+        failureCategory: 'offline',
+      };
     }
 
     const response = await syncWithLanPeer(peerUrl, peerToken || undefined);
@@ -217,10 +279,14 @@ export async function autoSync(options?: { force?: boolean }): Promise<AutoSyncO
       };
     }
 
-    return { ran: false, error: 'Sync failed' };
+    return { ran: false, error: 'Sync failed', failureCategory: 'merge' };
   } catch (err: any) {
-    // Fails silently on network failure
-    return { ran: false, error: err?.message || 'Sync network error' };
+    const failureCategory = classifySyncError(err);
+    return {
+      ran: false,
+      error: err?.message || 'Sync network error',
+      failureCategory,
+    };
   } finally {
     isSyncRunning = false;
   }
