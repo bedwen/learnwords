@@ -2,13 +2,20 @@ import os from 'os';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
+import { rateLimit } from 'express-rate-limit';
 
 import wordsRouter from './routes/words';
 import studyRouter from './routes/study';
 import homeRouter from './routes/home';
 import foldersRouter from './routes/folders';
 import dataRouter from './routes/data';
-import syncRouter from './routes/sync';
+import { createSyncRouter } from './routes/sync';
+import {
+  createLanAuthMiddleware,
+  createLanTokenManager,
+  isLoopbackAddress,
+  type LanTokenManager,
+} from './lanAuth';
 
 /**
  * Browser and Capacitor WebView origins allowed to call the API (see D018).
@@ -190,11 +197,26 @@ function jsonBodyParser(req: Request, res: Response, next: NextFunction): void {
 
 export interface CreateAppOptions {
   allowLan?: boolean;
+  tokenManager?: LanTokenManager;
+  port?: number;
+  lanRateLimit?: {
+    windowMs?: number;
+    limit?: number;
+  };
 }
 
 export function createApp(options: CreateAppOptions = {}): express.Express {
   const app = express();
   const allowLan = Boolean(options.allowLan);
+  const tokenManager = options.tokenManager ?? createLanTokenManager();
+  const lanRateLimiter = rateLimit({
+    windowMs: options.lanRateLimit?.windowMs ?? 15 * 60 * 1000,
+    limit: options.lanRateLimit?.limit ?? 100,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: (req) => isLoopbackAddress(req.socket?.remoteAddress),
+    message: { error: 'Too many requests, please try again later' },
+  });
 
   app.disable('x-powered-by');
   app.use(securityHeaders);
@@ -205,6 +227,8 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
       origin: (origin, callback) => callback(null, isAllowedOrigin(origin)),
     })
   );
+  app.use(lanRateLimiter);
+  app.use(createLanAuthMiddleware(tokenManager));
   app.use(jsonBodyParser);
 
   app.use('/api/words', wordsRouter);
@@ -213,7 +237,7 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
   app.use('/api/dashboard', homeRouter);
   app.use('/api/folders', foldersRouter);
   app.use('/api/data', dataRouter);
-  app.use('/api/sync', syncRouter);
+  app.use('/api/sync', createSyncRouter({ tokenManager, port: options.port }));
 
   // Health check endpoint
   app.get('/api/health', (_req, res) => {
