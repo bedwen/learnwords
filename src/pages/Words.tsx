@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, GraduationCap, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, FolderPlus, GraduationCap, Plus, Trash2 } from 'lucide-react';
 import { WordWithState, Folder, FolderListResponse, CEFRLevel } from '../types';
 import {
   getWords,
@@ -77,10 +77,10 @@ export function Words() {
   const [wordsLoading, setWordsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Filters (Layer 2)
+  // Filters (persistent across Layer 1 & Layer 2)
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [shouldFocusSearch, setShouldFocusSearch] = useState(false);
+  const [enteredViaGlobalSearch, setEnteredViaGlobalSearch] = useState(false);
   const [level, setLevel] = useState(validInitialLevel);
   const [status, setStatus] = useState('');
 
@@ -221,24 +221,49 @@ export function Words() {
     setActiveFolderName(folderName);
     setSearch('');
     setDebouncedSearch('');
-    setShouldFocusSearch(false);
+    setEnteredViaGlobalSearch(false);
     setLevel('');
     setStatus('');
     clearSelection();
   };
 
-  const handleGlobalSearch = (query: string) => {
-    if (searchParams.has('level')) {
-      setSearchParams({}, { replace: true });
+  const handleSearchChange = (value: string) => {
+    setSearch(value);
+    if (activeFolderId === null && value.trim().length > 0) {
+      if (searchParams.has('level')) {
+        setSearchParams({}, { replace: true });
+      }
+      setEnteredViaGlobalSearch(true);
+      setActiveFolderId('all');
+      setActiveFolderName('All Words');
+      setDebouncedSearch(value);
+      setLevel('');
+      setStatus('');
+      clearSelection();
+    } else if (enteredViaGlobalSearch && value === '' && !level && !status) {
+      setEnteredViaGlobalSearch(false);
+      setActiveFolderId(null);
+      setActiveFolderName('');
+      setDebouncedSearch('');
+      setWords([]);
+      clearSelection();
+      fetchFolders();
     }
-    setActiveFolderId('all');
-    setActiveFolderName('All Words');
-    setSearch(query);
-    setDebouncedSearch(query);
-    setShouldFocusSearch(true);
+  };
+
+  const handleResetFilters = () => {
+    setSearch('');
+    setDebouncedSearch('');
     setLevel('');
     setStatus('');
-    clearSelection();
+    if (enteredViaGlobalSearch) {
+      setEnteredViaGlobalSearch(false);
+      setActiveFolderId(null);
+      setActiveFolderName('');
+      setWords([]);
+      clearSelection();
+      fetchFolders();
+    }
   };
 
   const goBack = () => {
@@ -249,7 +274,7 @@ export function Words() {
     setActiveFolderName('');
     setSearch('');
     setDebouncedSearch('');
-    setShouldFocusSearch(false);
+    setEnteredViaGlobalSearch(false);
     setLevel('');
     setStatus('');
     setWords([]);
@@ -540,25 +565,30 @@ export function Words() {
 
   return (
     <>
-      {activeFolderId === null ? (
-        /* Layer 1: Folder Grid */
-        <FolderGrid
-          folders={folders}
-          totalWordCount={totalWordCount}
-          ungroupedCount={ungroupedCount}
-          trashCount={trashCount}
-          loading={foldersLoading}
-          onOpenFolder={openFolder}
-          onGlobalSearch={handleGlobalSearch}
-          onNewFolder={handleCreateFolderClick}
-          onAddWord={handleAddWordClick}
-          onEditFolder={handleEditFolderClick}
-          onDeleteFolder={handleDeleteFolderClick}
-        />
-      ) : (
-        /* Layer 2: Folder / Trash Contents */
-        <div className={`space-y-5 ${selectedWordIds.size > 0 ? 'pb-36 md:pb-24' : ''}`}>
-          {/* Top Bar */}
+      <div className={`space-y-5 ${activeFolderId !== null && selectedWordIds.size > 0 ? 'pb-36 md:pb-24' : ''}`}>
+        {/* Page Header */}
+        {activeFolderId === null ? (
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 pb-4 border-b border-border">
+            <div>
+              <h1 className="font-serif text-2xl sm:text-3xl font-medium tracking-tight text-foreground">
+                Vocabulary
+              </h1>
+              <p className="text-sm text-muted-foreground mt-1">
+                Collections and thematic word lists
+              </p>
+            </div>
+            <div className="flex items-center gap-2.5 w-full sm:w-auto">
+              <Button variant="secondary" onClick={handleCreateFolderClick} className="flex-1 sm:flex-initial min-h-[48px] md:min-h-0 gap-1.5">
+                <FolderPlus className="h-4 w-4" />
+                <span>New Folder</span>
+              </Button>
+              <Button onClick={handleAddWordClick} className="flex-1 sm:flex-initial min-h-[48px] md:min-h-0 gap-1.5">
+                <Plus className="h-4 w-4" />
+                <span>Add Word</span>
+              </Button>
+            </div>
+          </div>
+        ) : (
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 pb-4 border-b border-border">
             <div className="flex items-center gap-2.5">
               <Button
@@ -619,52 +649,75 @@ export function Words() {
               )}
             </div>
           </div>
+        )}
 
-          {/* Filters */}
-          <WordsFilterBar
-            search={search}
-            onSearchChange={setSearch}
-            level={level}
-            onLevelChange={setLevel}
-            status={status}
-            onStatusChange={setStatus}
-            hideStatusFilter={isTrash}
-            autoFocusSearch={shouldFocusSearch}
-            onSearchFocused={() => setShouldFocusSearch(false)}
-          />
+        {/* Persistent Search & Filter Bar (remains mounted across Layer 1 and Layer 2) */}
+        <WordsFilterBar
+          searchInputId="global-word-search"
+          search={search}
+          onSearchChange={handleSearchChange}
+          level={level}
+          onLevelChange={setLevel}
+          status={status}
+          onStatusChange={setStatus}
+          showFilters={activeFolderId !== null}
+          hideStatusFilter={isTrash}
+          onReset={handleResetFilters}
+          placeholder={
+            activeFolderId === null || activeFolderId === 'all'
+              ? 'Search all words, meanings, or notes...'
+              : 'Search words, meanings, or notes...'
+          }
+        />
 
-          {/* Word Table */}
-          <WordsTable
-            words={words}
-            loading={wordsLoading}
-            error={error}
-            isUngrouped={activeFolderId === 'ungrouped' || activeFolderId === 'all'}
-            isTrash={isTrash}
-            selectedWordIds={selectedWordIds}
-            onToggleSelect={handleToggleSelect}
-            onToggleSelectAll={handleToggleSelectAll}
-            onEditWord={handleEditWordClick}
-            onRemoveFromFolder={handleRemoveFromFolder}
-            onDeleteWord={handleDeleteWordClick}
-            onRestoreWord={handleRestoreWord}
-            onPermanentDeleteWord={handlePermanentDeleteWordClick}
+        {activeFolderId === null ? (
+          /* Layer 1: Folder Grid */
+          <FolderGrid
+            folders={folders}
+            totalWordCount={totalWordCount}
+            ungroupedCount={ungroupedCount}
+            trashCount={trashCount}
+            loading={foldersLoading}
+            onOpenFolder={openFolder}
+            onEditFolder={handleEditFolderClick}
+            onDeleteFolder={handleDeleteFolderClick}
           />
+        ) : (
+          /* Layer 2: Folder / Trash Contents */
+          <>
+            <WordsTable
+              words={words}
+              folders={folders}
+              loading={wordsLoading}
+              error={error}
+              isUngrouped={activeFolderId === 'ungrouped' || activeFolderId === 'all'}
+              isTrash={isTrash}
+              selectedWordIds={selectedWordIds}
+              onToggleSelect={handleToggleSelect}
+              onToggleSelectAll={handleToggleSelectAll}
+              onEditWord={handleEditWordClick}
+              onRemoveFromFolder={handleRemoveFromFolder}
+              onDeleteWord={handleDeleteWordClick}
+              onRestoreWord={handleRestoreWord}
+              onPermanentDeleteWord={handlePermanentDeleteWordClick}
+            />
 
-          <BatchActionBar
-            selectedCount={selectedWordIds.size}
-            canRemoveFromFolder={isRealFolder}
-            isTrash={isTrash}
-            disabled={batchBusy}
-            onRestore={handleBatchRestore}
-            onPermanentDelete={() => setIsBatchPermanentDeleteOpen(true)}
-            onChangeLevel={openBatchCefr}
-            onAddToFolder={openBatchFolder}
-            onRemoveFromFolder={handleBatchRemoveFromFolder}
-            onDelete={() => setIsBatchDeleteOpen(true)}
-            onClear={clearSelection}
-          />
-        </div>
-      )}
+            <BatchActionBar
+              selectedCount={selectedWordIds.size}
+              canRemoveFromFolder={isRealFolder}
+              isTrash={isTrash}
+              disabled={batchBusy}
+              onRestore={handleBatchRestore}
+              onPermanentDelete={() => setIsBatchPermanentDeleteOpen(true)}
+              onChangeLevel={openBatchCefr}
+              onAddToFolder={openBatchFolder}
+              onRemoveFromFolder={handleBatchRemoveFromFolder}
+              onDelete={() => setIsBatchDeleteOpen(true)}
+              onClear={clearSelection}
+            />
+          </>
+        )}
+      </div>
 
       {/* Word Form Modal */}
       <Modal
@@ -722,8 +775,8 @@ export function Words() {
         title="Delete Folder"
       >
         <div className="space-y-6">
-          <p className="text-surface-600">
-            Are you sure you want to delete <strong>{deletingFolder?.name}</strong>? The words inside will not be deleted — they will become ungrouped.
+          <p className="text-sm text-muted-foreground leading-relaxed">
+            Are you sure you want to delete <strong className="text-foreground">{deletingFolder?.name}</strong>? The words inside will not be deleted — they will become ungrouped.
           </p>
           <div className="flex justify-end gap-3">
             <Button variant="secondary" onClick={() => setIsDeleteFolderOpen(false)}>
@@ -764,8 +817,8 @@ export function Words() {
         title="Change Level"
       >
         <div className="space-y-6">
-          <p className="text-surface-600">
-            Set the CEFR level for <strong>{pluralizeWords(selectedWordIds.size)}</strong>. Learning progress is not affected.
+          <p className="text-sm text-muted-foreground leading-relaxed">
+            Set the CEFR level for <strong className="text-foreground">{pluralizeWords(selectedWordIds.size)}</strong>. Learning progress is not affected.
           </p>
           <Select
             id="batch-cefr-level"
@@ -793,13 +846,13 @@ export function Words() {
       >
         <div className="space-y-6">
           {addTargetFolders.length === 0 ? (
-            <p className="text-surface-600">
+            <p className="text-sm text-muted-foreground leading-relaxed">
               There are no other folders yet. Create a folder first from the folder overview.
             </p>
           ) : (
             <>
-              <p className="text-surface-600">
-                Add <strong>{pluralizeWords(selectedWordIds.size)}</strong> to a folder. Existing folder memberships are kept.
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                Add <strong className="text-foreground">{pluralizeWords(selectedWordIds.size)}</strong> to a folder. Existing folder memberships are kept.
               </p>
               <Select
                 id="batch-folder-select"
@@ -832,8 +885,8 @@ export function Words() {
         title="Permanently Delete Word"
       >
         <div className="space-y-6">
-          <p className="text-surface-600">
-            Permanently delete <strong>{deletingPermanentWord?.word}</strong>? Its study history will be permanently erased. This cannot be undone.
+          <p className="text-sm text-muted-foreground leading-relaxed">
+            Permanently delete <strong className="text-foreground">{deletingPermanentWord?.word}</strong>? Its study history will be permanently erased. This cannot be undone.
           </p>
           <div className="flex justify-end gap-3">
             <Button variant="secondary" onClick={() => setIsPermanentDeleteWordOpen(false)}>
@@ -853,8 +906,8 @@ export function Words() {
         title="Permanently Delete Words"
       >
         <div className="space-y-6">
-          <p className="text-surface-600">
-            Are you sure you want to permanently delete <strong>{pluralizeWords(selectedWordIds.size)}</strong> and their entire study history? This action cannot be undone.
+          <p className="text-sm text-muted-foreground leading-relaxed">
+            Are you sure you want to permanently delete <strong className="text-foreground">{pluralizeWords(selectedWordIds.size)}</strong> and their entire study history? This action cannot be undone.
           </p>
           <div className="flex justify-end gap-3">
             <Button variant="secondary" onClick={() => setIsBatchPermanentDeleteOpen(false)} disabled={batchBusy}>
@@ -874,7 +927,7 @@ export function Words() {
         title="Empty Trash Bin"
       >
         <div className="space-y-6">
-          <p className="text-surface-600">
+          <p className="text-sm text-muted-foreground leading-relaxed">
             Are you sure you want to permanently delete all words in the trash? This cannot be undone.
           </p>
           <div className="flex justify-end gap-3">

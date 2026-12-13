@@ -1,6 +1,9 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { FolderGrid } from '../src/components/words/FolderGrid';
+import { WordsFilterBar } from '../src/components/words/WordsFilterBar';
 import { WordForm, hasOptionalWordDetails } from '../src/components/words/WordForm';
 import { WordsTable, isSentencePracticeReady } from '../src/components/words/WordsTable';
 import { Folder, WordWithState } from '../src/types';
@@ -35,8 +38,8 @@ function makeWord(overrides: Partial<WordWithState> = {}): WordWithState {
   };
 }
 
-describe('FolderGrid global search and All Words card', () => {
-  it('renders global search input and All Words card with exact deduplicated word count', () => {
+describe('FolderGrid and persistent WordsFilterBar global search', () => {
+  it('renders All Words card with exact deduplicated word count without duplicating global search input', () => {
     const folders: Folder[] = [
       {
         id: 'f-1',
@@ -58,25 +61,60 @@ describe('FolderGrid global search and All Words card', () => {
         trashCount={0}
         loading={false}
         onOpenFolder={vi.fn()}
-        onGlobalSearch={vi.fn()}
-        onNewFolder={vi.fn()}
-        onAddWord={vi.fn()}
         onEditFolder={vi.fn()}
         onDeleteFolder={vi.fn()}
       />
     );
 
-    expect(html).toContain('id="global-word-search"');
-    expect(html).toContain('Search all words, meanings, or notes...');
+    expect(html).not.toContain('id="global-word-search"');
     expect(html).toContain('All Words');
     expect(html).toContain('6 words');
     expect(html).toContain('Literary &amp; Editorial');
   });
+
+  it('renders persistent #global-word-search in WordsFilterBar with optional filter controls', () => {
+    const folderGridBarHtml = renderToStaticMarkup(
+      <WordsFilterBar
+        search=""
+        onSearchChange={vi.fn()}
+        level=""
+        onLevelChange={vi.fn()}
+        status=""
+        onStatusChange={vi.fn()}
+        showFilters={false}
+      />
+    );
+
+    expect(folderGridBarHtml).toContain('id="global-word-search"');
+    expect(folderGridBarHtml).toContain('Search all words, meanings, or notes...');
+    expect(folderGridBarHtml).not.toContain('All Levels');
+    expect(folderGridBarHtml).not.toContain('aria-label="Clear search"');
+
+    const activeSearchBarHtml = renderToStaticMarkup(
+      <WordsFilterBar
+        search="reluctant"
+        onSearchChange={vi.fn()}
+        level=""
+        onLevelChange={vi.fn()}
+        status=""
+        onStatusChange={vi.fn()}
+        showFilters={true}
+      />
+    );
+
+    expect(activeSearchBarHtml).toContain('id="global-word-search"');
+    expect(activeSearchBarHtml).toContain('aria-label="Clear search"');
+    expect(activeSearchBarHtml).toContain('All Levels');
+    expect(activeSearchBarHtml).toContain('All Statuses');
+    expect(activeSearchBarHtml).toContain('Reset');
+  });
 });
 
-describe('WordForm collapsible optional details and pinned footer', () => {
-  it('detects optional word details accurately', () => {
+describe('WordForm collapsible optional details, textareas, and Sentence Practice cue', () => {
+  it('detects optional word details and pre-selected folders accurately', () => {
     expect(hasOptionalWordDetails(undefined)).toBe(false);
+    expect(hasOptionalWordDetails(undefined, [])).toBe(false);
+    expect(hasOptionalWordDetails(undefined, ['f-1'])).toBe(true);
     expect(hasOptionalWordDetails(makeWord())).toBe(false);
     expect(hasOptionalWordDetails(makeWord({ example_sentence: '   ' }))).toBe(false);
     expect(hasOptionalWordDetails(makeWord({ part_of_speech: 'adjective' }))).toBe(true);
@@ -86,17 +124,19 @@ describe('WordForm collapsible optional details and pinned footer', () => {
     expect(hasOptionalWordDetails(makeWord({ folderIds: ['f-1'] }))).toBe(true);
   });
 
-  it('collapses optional fields by default when adding a new word and renders pinned footer', () => {
+  it('collapses optional fields by default when adding a new word without pre-selected folders and uses clear meaning placeholder', () => {
     const html = renderToStaticMarkup(
       <WordForm
         onSubmit={vi.fn()}
         onCancel={vi.fn()}
-        preSelectedFolderIds={['f-1']}
+        preSelectedFolderIds={[]}
       />
     );
 
     expect(html).toContain('Word');
     expect(html).toContain('Meaning');
+    expect(html).toContain('e.g. unwilling or hesitant to do something');
+    expect(html).not.toContain('placeholder="reluctant / unwilling"');
     expect(html).toContain('CEFR Level');
     expect(html).toContain('More details (example, notes, folders)');
     expect(html).toContain('aria-expanded="false"');
@@ -106,10 +146,33 @@ describe('WordForm collapsible optional details and pinned footer', () => {
     expect(html).toContain('Save');
   });
 
-  it('auto-expands optional fields when editing a word with example sentence or notes', () => {
+  it('auto-expands optional details when preSelectedFolderIds is non-empty and explains Sentence Practice requirement', () => {
     const html = renderToStaticMarkup(
       <WordForm
-        initialData={makeWord({ example_sentence: 'She was reluctant to leave.', notes: 'Common in essays' })}
+        onSubmit={vi.fn()}
+        onCancel={vi.fn()}
+        preSelectedFolderIds={['f-1']}
+      />
+    );
+
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain('id="word-form-more-details"');
+    expect(html).toContain('<textarea');
+    expect(html).toContain('id="word-form-example-sentence"');
+    expect(html).toContain('id="word-form-example-translation"');
+    expect(html).toContain('id="word-form-notes"');
+    expect(html).toContain('data-testid="sentence-practice-cue"');
+    expect(html).toContain('Add both an example sentence and its translation to enable Sentence Practice.');
+  });
+
+  it('shows Sentence Practice ready cue when both example sentence and translation are present', () => {
+    const html = renderToStaticMarkup(
+      <WordForm
+        initialData={makeWord({
+          example_sentence: 'She was reluctant to leave.',
+          example_translation: 'Ayrilmak konusunda isteksizdi.',
+          notes: 'Common in essays',
+        })}
         onSubmit={vi.fn()}
         onCancel={vi.fn()}
       />
@@ -117,14 +180,12 @@ describe('WordForm collapsible optional details and pinned footer', () => {
 
     expect(html).toContain('aria-expanded="true"');
     expect(html).toContain('id="word-form-more-details"');
-    expect(html).toContain('Part of Speech');
-    expect(html).toContain('Example Sentence');
-    expect(html).toContain('Example Translation');
-    expect(html).toContain('Notes');
+    expect(html).toContain('Sentence Practice ready');
+    expect(html).toContain('This word will be included in Sentence Practice.');
   });
 });
 
-describe('WordsTable Sentence Practice readiness and mobile checkbox hit areas', () => {
+describe('WordsTable Sentence Practice readiness, two-line meaning clamp, disclosure, and mobile checkbox hit areas', () => {
   it('evaluates Sentence Practice eligibility strictly matching study service rule', () => {
     expect(isSentencePracticeReady(makeWord())).toBe(false);
     expect(isSentencePracticeReady(makeWord({ example_sentence: 'Only sentence', example_translation: '' }))).toBe(false);
@@ -134,10 +195,11 @@ describe('WordsTable Sentence Practice readiness and mobile checkbox hit areas',
     ).toBe(true);
   });
 
-  it('renders Sentence ready indicator only for eligible words and wraps mobile checkboxes in 44x44px labels', () => {
+  it('renders Sentence ready indicator, two-line meaning clamp with title, Details disclosure, and 44x44px mobile checkboxes', () => {
     const readyWord = makeWord({
       id: 'w-ready',
       word: 'ephemeral',
+      meaning: 'Lasting for a very short time; transitory and fleeting in nature.',
       example_sentence: 'Fame is ephemeral.',
       example_translation: 'Sohret gecicidir.',
     });
@@ -164,10 +226,32 @@ describe('WordsTable Sentence Practice readiness and mobile checkbox hit areas',
     const readyMatches = html.match(/Sentence ready/g) || [];
     expect(readyMatches).toHaveLength(2);
 
+    // Desktop meaning uses two-line wrapping with native title tooltip instead of single-line truncate
+    expect(html).toContain('line-clamp-2 break-words');
+    expect(html).toContain('title="Lasting for a very short time; transitory and fleeting in nature."');
+    expect(html).not.toContain('max-w-xs truncate');
+
+    // Desktop row disclosure controls
+    expect(html).toContain('id="word-details-toggle-w-ready"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('aria-controls="word-details-w-ready"');
+
     // Mobile select-all and row checkboxes are wrapped in min-w-[44px] min-h-[44px] labels
     expect(html).toContain('for="mobile-words-select-all"');
     expect(html).toContain('for="mobile-word-select-w-ready"');
     expect(html).toContain('for="mobile-word-select-w-incomplete"');
     expect(html).toContain('min-w-[44px] min-h-[44px]');
+  });
+});
+
+describe('Words page confirmation modals semantic typography', () => {
+  it('uses text-sm text-muted-foreground leading-relaxed across all confirmation modals with no legacy text-surface-600', () => {
+    const wordsPagePath = path.resolve(__dirname, '../src/pages/Words.tsx');
+    const source = fs.readFileSync(wordsPagePath, 'utf8');
+
+    expect(source).not.toContain('text-surface-600');
+    const mutedMatches = source.match(/className="text-sm text-muted-foreground leading-relaxed"/g) || [];
+    // 8 confirmation modals (Batch Add to Folder has 2 branches -> 9 paragraphs total)
+    expect(mutedMatches.length).toBeGreaterThanOrEqual(8);
   });
 });

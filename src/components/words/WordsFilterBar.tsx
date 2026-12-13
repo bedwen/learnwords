@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useRef } from 'react';
 import { Search, X } from 'lucide-react';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
@@ -12,8 +12,10 @@ interface WordsFilterBarProps {
   status: string;
   onStatusChange: (value: string) => void;
   hideStatusFilter?: boolean;
-  autoFocusSearch?: boolean;
-  onSearchFocused?: () => void;
+  showFilters?: boolean;
+  searchInputId?: string;
+  placeholder?: string;
+  onReset?: () => void;
 }
 
 export function WordsFilterBar({
@@ -24,48 +26,60 @@ export function WordsFilterBar({
   status,
   onStatusChange,
   hideStatusFilter = false,
-  autoFocusSearch = false,
-  onSearchFocused,
+  showFilters = true,
+  searchInputId = 'global-word-search',
+  placeholder = 'Search all words, meanings, or notes...',
+  onReset,
 }: WordsFilterBarProps) {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const hasActiveFilters = Boolean(search || level || (!hideStatusFilter && status));
 
-  useEffect(() => {
-    if (autoFocusSearch && searchInputRef.current) {
-      const el = searchInputRef.current;
-      el.focus();
-      const len = el.value.length;
-      try {
-        el.setSelectionRange(len, len);
-      } catch {
-        // Ignore selection errors on unsupported input types
-      }
-      onSearchFocused?.();
-    }
-  }, [autoFocusSearch, onSearchFocused]);
+  const handleClearSearch = () => {
+    onSearchChange('');
+    searchInputRef.current?.focus();
+  };
 
   const handleClearFilters = () => {
+    if (onReset) {
+      onReset();
+      return;
+    }
     onSearchChange('');
     onLevelChange('');
     onStatusChange('');
   };
 
   return (
-    <div className="bg-card p-3 sm:p-4 rounded-xl border border-border">
-      <div className="flex flex-col sm:flex-row items-center gap-3">
-        <div className="flex-1 w-full relative">
-          <Input
-            ref={searchInputRef}
-            placeholder="Search words, meanings, or notes..."
-            value={search}
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => onSearchChange(e.target.value)}
-            leftIcon={<Search className="h-4 w-4" />}
-          />
-        </div>
+    <div role="search" className="flex flex-col sm:flex-row items-center gap-3">
+      <div className="flex-1 w-full relative">
+        <Input
+          ref={searchInputRef}
+          id={searchInputId}
+          type="text"
+          placeholder={placeholder}
+          aria-label="Search words, meanings, or notes"
+          value={search}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => onSearchChange(e.target.value)}
+          leftIcon={<Search className="h-4 w-4" />}
+          className={search ? 'h-11 md:h-10 pr-10' : 'h-11 md:h-10'}
+        />
+        {search && (
+          <button
+            type="button"
+            onClick={handleClearSearch}
+            aria-label="Clear search"
+            className="absolute inset-y-0 right-0 flex items-center justify-center w-10 text-muted-foreground hover:text-foreground transition-colors cursor-pointer touch-manipulation"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        )}
+      </div>
 
-        <div className="flex items-center gap-3 w-full sm:w-auto">
+      {showFilters && (
+        <div className="flex items-center gap-2.5 w-full sm:w-auto">
           <div className={hideStatusFilter ? 'w-full sm:w-40' : 'w-1/2 sm:w-40'}>
             <Select
+              aria-label="Filter by CEFR Level"
               options={[
                 { value: '', label: 'All Levels' },
                 { value: 'A1', label: 'Level A1' },
@@ -77,12 +91,14 @@ export function WordsFilterBar({
               ]}
               value={level}
               onChange={(e: React.ChangeEvent<HTMLSelectElement>) => onLevelChange(e.target.value)}
+              className="h-11 md:h-10"
             />
           </div>
 
           {!hideStatusFilter && (
             <div className="w-1/2 sm:w-40">
               <Select
+                aria-label="Filter by Mastery Status"
                 options={[
                   { value: '', label: 'All Statuses' },
                   { value: 'New', label: 'New' },
@@ -93,6 +109,7 @@ export function WordsFilterBar({
                 ]}
                 value={status}
                 onChange={(e: React.ChangeEvent<HTMLSelectElement>) => onStatusChange(e.target.value)}
+                className="h-11 md:h-10"
               />
             </div>
           )}
@@ -102,7 +119,7 @@ export function WordsFilterBar({
               variant="ghost"
               size="sm"
               onClick={handleClearFilters}
-              className="text-xs text-muted-foreground hover:text-foreground shrink-0 md:h-9 px-2.5"
+              className="text-xs text-muted-foreground hover:text-foreground shrink-0 md:h-10 px-2.5"
               title="Clear all filters"
             >
               <X className="h-4 w-4 mr-1" />
@@ -110,7 +127,7 @@ export function WordsFilterBar({
             </Button>
           )}
         </div>
-      </div>
+      )}
     </div>
   );
 }

@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, MessageSquareText } from 'lucide-react';
 import { Input } from '../ui/Input';
+import { Textarea } from '../ui/Textarea';
 import { Select } from '../ui/Select';
 import { Button } from '../ui/Button';
 import { WordWithState, CEFRLevel, Folder } from '../../types';
 import { getFolders } from '../../api/folders';
+import { isSentencePracticeReady } from './WordsTable';
 
 interface WordFormProps {
   initialData?: WordWithState;
@@ -13,7 +15,11 @@ interface WordFormProps {
   preSelectedFolderIds?: string[];
 }
 
-export function hasOptionalWordDetails(word?: WordWithState): boolean {
+export function hasOptionalWordDetails(
+  word?: WordWithState,
+  preSelectedFolderIds?: string[]
+): boolean {
+  if (preSelectedFolderIds && preSelectedFolderIds.length > 0) return true;
   if (!word) return false;
   return Boolean(
     word.part_of_speech?.trim() ||
@@ -27,7 +33,9 @@ export function hasOptionalWordDetails(word?: WordWithState): boolean {
 export function WordForm({ initialData, onSubmit, onCancel, preSelectedFolderIds }: WordFormProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showMoreDetails, setShowMoreDetails] = useState(() => hasOptionalWordDetails(initialData));
+  const [showMoreDetails, setShowMoreDetails] = useState(() =>
+    hasOptionalWordDetails(initialData, preSelectedFolderIds)
+  );
 
   const [word, setWord] = useState(initialData?.word || '');
   const [meaning, setMeaning] = useState(initialData?.meaning || '');
@@ -102,7 +110,7 @@ export function WordForm({ initialData, onSubmit, onCancel, preSelectedFolderIds
           value={meaning}
           onChange={(e) => setMeaning(e.target.value)}
           required
-          placeholder="reluctant / unwilling"
+          placeholder="e.g. unwilling or hesitant to do something"
         />
 
         <Select
@@ -148,24 +156,69 @@ export function WordForm({ initialData, onSubmit, onCancel, preSelectedFolderIds
                 placeholder="e.g. adjective"
               />
 
-              <Input
+              <Textarea
+                id="word-form-example-sentence"
                 label="Example Sentence"
                 value={exampleSentence}
                 onChange={(e) => setExampleSentence(e.target.value)}
+                rows={2}
                 placeholder="She was reluctant to accept the offer."
               />
 
-              <Input
+              <Textarea
+                id="word-form-example-translation"
                 label="Example Translation"
                 value={exampleTranslation}
                 onChange={(e) => setExampleTranslation(e.target.value)}
-                placeholder="translation of the example"
+                rows={2}
+                placeholder="Translation of the example sentence"
               />
 
-              <Input
+              {/* Live Sentence Practice readiness cue */}
+              {(() => {
+                const sentenceReady = isSentencePracticeReady({
+                  example_sentence: exampleSentence,
+                  example_translation: exampleTranslation,
+                });
+                return (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    data-testid="sentence-practice-cue"
+                    className={`flex items-start gap-2.5 px-3 py-2.5 rounded-lg border text-xs leading-relaxed transition-colors ${
+                      sentenceReady
+                        ? 'bg-accent/70 border-primary/25 text-accent-foreground'
+                        : 'bg-secondary/40 border-border text-muted-foreground'
+                    }`}
+                  >
+                    <MessageSquareText
+                      className={`h-4 w-4 shrink-0 mt-0.5 ${
+                        sentenceReady ? 'text-primary' : 'text-muted-foreground'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <div>
+                      <span className={`font-medium ${sentenceReady ? 'text-foreground' : 'text-foreground/80'}`}>
+                        {sentenceReady ? 'Sentence Practice ready' : 'Sentence Practice'}
+                      </span>
+                      <span className="mx-1.5 text-muted-foreground" aria-hidden="true">·</span>
+                      <span>
+                        {sentenceReady
+                          ? 'This word will be included in Sentence Practice.'
+                          : 'Add both an example sentence and its translation to enable Sentence Practice.'}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <Textarea
+                id="word-form-notes"
                 label="Notes"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
+                rows={3}
+                placeholder="Usage nuances, collocations, or register notes..."
               />
 
               {/* Folder selection */}
