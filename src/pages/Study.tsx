@@ -33,6 +33,7 @@ import {
   isReDrillCard,
   patchWordInSession,
   PendingReview,
+  SentenceAttemptSnapshot,
   UNDO_WINDOW_MS,
 } from '../learning/studySession';
 import {
@@ -102,6 +103,8 @@ export function Study({ folderId }: StudyProps = {}) {
   const pendingReviewRef = useRef<PendingReview | null>(null);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [sentenceRestoreKey, setSentenceRestoreKey] = useState(0);
+  const [restoredSentenceAttempt, setRestoredSentenceAttempt] =
+    useState<SentenceAttemptSnapshot | null>(null);
 
   // In-session word editing modal & leave confirmation sheet
   const [editingWord, setEditingWord] = useState<WordWithState | null>(null);
@@ -224,6 +227,7 @@ export function Study({ folderId }: StudyProps = {}) {
   const toggleMode = () => {
     stopSpeech();
     void flushPendingReview();
+    setRestoredSentenceAttempt(null);
     setSessionKind('scheduled');
     setSessionReviews([]);
     setReDrillCounts({});
@@ -244,6 +248,7 @@ export function Study({ folderId }: StudyProps = {}) {
   const fetchQueue = useCallback(
     async (practiceAll = false) => {
       await flushPendingReview();
+      setRestoredSentenceAttempt(null);
       setLoading(true);
       setSessionKind(practiceAll ? 'practice' : 'scheduled');
       if (practiceAll) {
@@ -270,6 +275,7 @@ export function Study({ folderId }: StudyProps = {}) {
       if (words.length === 0) return;
       stopSpeech();
       void flushPendingReview();
+      setRestoredSentenceAttempt(null);
       setSessionKind('practice');
       setSessionReviews([]);
       setReDrillCounts({});
@@ -299,11 +305,12 @@ export function Study({ folderId }: StudyProps = {}) {
   }, [fetchQueue]);
 
   const handleRating = useCallback(
-    async (rating: ReviewRating) => {
+    async (rating: ReviewRating, sentenceAttempt?: SentenceAttemptSnapshot) => {
       if (queue.length === 0 || submitting) return;
 
       setSubmitting(true);
       stopSpeech();
+      setRestoredSentenceAttempt(null);
 
       if (pendingReviewRef.current) {
         void flushPendingReview();
@@ -343,6 +350,7 @@ export function Study({ folderId }: StudyProps = {}) {
         shouldSubmitReview: transition.shouldSubmitReview,
         isPracticeRating,
         previousState,
+        ...(sentenceAttempt !== undefined ? { sentenceAttempt } : {}),
       };
 
       pendingReviewRef.current = nextPending;
@@ -387,6 +395,7 @@ export function Study({ folderId }: StudyProps = {}) {
     setSessionKind(pending.previousState.sessionKind ?? 'scheduled');
     setIsRevealed(true);
     if (pending.mode === 'sentences') {
+      setRestoredSentenceAttempt(pending.sentenceAttempt ?? null);
       setSentenceRestoreKey((k) => k + 1);
     }
 
@@ -553,6 +562,7 @@ export function Study({ folderId }: StudyProps = {}) {
   const handleFolderSwitch = (fId: string | undefined) => {
     stopSpeech();
     void flushPendingReview();
+    setRestoredSentenceAttempt(null);
     setActiveFolderId(fId);
     setSessionKind('scheduled');
     setSessionReviews([]);
@@ -841,6 +851,7 @@ export function Study({ folderId }: StudyProps = {}) {
             onSwitchToFlashcards={toggleMode}
             onRefreshQueue={() => fetchQueue(false)}
             restoreRevealedKey={sentenceRestoreKey}
+            restoredAttempt={restoredSentenceAttempt}
             undoBar={
               pendingReview ? (
                 <StudyUndoBar

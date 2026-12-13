@@ -117,6 +117,42 @@ describe('sentenceDiff: word-level diff & target word verification', () => {
     expect(containsTargetWord('', 'lucid')).toBe(false);
     expect(containsTargetWord('She wrote a lucid account.', '')).toBe(false);
   });
+
+  it('matches regular and irregular English inflections bidirectionally while guarding short tokens', () => {
+    // Regular inflections
+    expect(containsTargetWord('These categories are well defined.', 'category')).toBe(true);
+    expect(containsTargetWord('She stopped at the traffic light.', 'stop')).toBe(true);
+    expect(containsTargetWord('They are making steady progress.', 'make')).toBe(true);
+    expect(containsTargetWord('He packed three boxes of books.', 'box')).toBe(true);
+    expect(containsTargetWord('The chef sharpened two knives.', 'knife')).toBe(true);
+    expect(containsTargetWord('She felt happier after the walk.', 'happy')).toBe(true);
+    expect(containsTargetWord("The category's definition is clear.", 'category')).toBe(true);
+
+    // Irregular inflections
+    expect(containsTargetWord('He ran five miles before breakfast.', 'run')).toBe(true);
+    expect(containsTargetWord('She wrote a compelling essay.', 'write')).toBe(true);
+    expect(containsTargetWord('The children played outside.', 'child')).toBe(true);
+    expect(containsTargetWord('The analyses confirmed the hypothesis.', 'analysis')).toBe(true);
+    expect(containsTargetWord('This approach is much better.', 'good')).toBe(true);
+
+    // Bidirectional (inflected target matching base or sibling inflection)
+    expect(containsTargetWord('I run every morning.', 'ran')).toBe(true);
+    expect(containsTargetWord('Each category has a label.', 'categories')).toBe(true);
+    expect(containsTargetWord('We are stopping for lunch.', 'stopped')).toBe(true);
+    expect(containsTargetWord('She makes great coffee.', 'making')).toBe(true);
+
+    // Multi-word phrasal verbs with inflections stay adjacent-only
+    expect(containsTargetWord('He never gave up on his dream.', 'give up')).toBe(true);
+    expect(containsTargetWord('She is giving up too easily.', 'give up')).toBe(true);
+    expect(containsTargetWord('Never give it up!', 'give up')).toBe(false);
+
+    // Short-token consonant-doubling guards and substring rejection
+    expect(containsTargetWord('He started the party early.', 'art')).toBe(false);
+    expect(containsTargetWord('Check the upper shelf.', 'up')).toBe(false);
+    expect(containsTargetWord('Trust your inner voice.', 'in')).toBe(false);
+    expect(containsTargetWord('She got the promotion.', 'go')).toBe(false);
+    expect(containsTargetWord('She went to the library.', 'go')).toBe(true);
+  });
 });
 
 describe('sentenceHints: adaptive hint ladder', () => {

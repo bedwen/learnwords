@@ -21,6 +21,11 @@ export interface StudySessionState {
   sessionKind?: StudySessionKind;
 }
 
+export interface SentenceAttemptSnapshot {
+  input: string;
+  hintLevel: number;
+}
+
 export interface PendingReview {
   wordId: string;
   wordText: string;
@@ -29,6 +34,7 @@ export interface PendingReview {
   shouldSubmitReview: boolean;
   isPracticeRating?: boolean;
   previousState: StudySessionState;
+  sentenceAttempt?: SentenceAttemptSnapshot;
 }
 
 export interface StudyRatingTransition extends StudySessionState {

@@ -16,6 +16,7 @@ import { isMobileApp } from '../../platform';
 import { speakText, stopSpeech } from '../../lib/speech';
 import { diffSentenceWords, containsTargetWord } from '../../learning/sentenceDiff';
 import { buildSentenceHints, getNextHintButtonLabel } from '../../learning/sentenceHints';
+import type { SentenceAttemptSnapshot } from '../../learning/studySession';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { SrsRatingBar } from './SrsRatingBar';
@@ -138,11 +139,12 @@ interface SentencePracticeViewProps {
   isReDrill?: boolean;
   sessionKind?: StudySessionKind;
   canRequeue?: boolean;
-  onReview: (rating: ReviewRating) => Promise<void>;
+  onReview: (rating: ReviewRating, sentenceAttempt?: SentenceAttemptSnapshot) => Promise<void>;
   onSwitchToFlashcards: () => void;
   onRefreshQueue: () => void;
   defaultRevealed?: boolean;
   restoreRevealedKey?: number;
+  restoredAttempt?: SentenceAttemptSnapshot | null;
   shortcutsDisabled?: boolean;
   undoBar?: React.ReactNode;
 }
@@ -158,6 +160,7 @@ export function SentencePracticeView({
   onRefreshQueue,
   defaultRevealed = false,
   restoreRevealedKey = 0,
+  restoredAttempt = null,
   shortcutsDisabled = false,
   undoBar,
 }: SentencePracticeViewProps) {
@@ -175,12 +178,25 @@ export function SentencePracticeView({
     return 'sentence_to_translation';
   });
 
-  const [input, setInput] = useState('');
-  const [isRevealed, setIsRevealed] = useState(defaultRevealed);
-  const [hintLevel, setHintLevel] = useState(0);
+  const hasInitialRestoredAttempt = Boolean(
+    restoredAttempt && (restoreRevealedKey > 0 || defaultRevealed)
+  );
+  const [input, setInput] = useState(() =>
+    hasInitialRestoredAttempt && restoredAttempt ? restoredAttempt.input : ''
+  );
+  const [isRevealed, setIsRevealed] = useState(
+    () => defaultRevealed || hasInitialRestoredAttempt
+  );
+  const [hintLevel, setHintLevel] = useState(() =>
+    hasInitialRestoredAttempt && restoredAttempt ? restoredAttempt.hintLevel : 0
+  );
   const [submitting, setSubmitting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const lastRestoreKeyRef = useRef(restoreRevealedKey);
+  const lastRestoreKeyRef = useRef(
+    hasInitialRestoredAttempt ? restoreRevealedKey - 1 : restoreRevealedKey
+  );
+  const restoredAttemptRef = useRef(restoredAttempt);
+  restoredAttemptRef.current = restoredAttempt;
 
   const currentWord = queue[0];
   const hintSteps = useMemo(
@@ -196,12 +212,15 @@ export function SentencePracticeView({
     stopSpeech();
     if (restoreRevealedKey !== lastRestoreKeyRef.current) {
       lastRestoreKeyRef.current = restoreRevealedKey;
+      const attempt = restoredAttemptRef.current;
       setIsRevealed(true);
+      setInput(attempt?.input ?? '');
+      setHintLevel(attempt?.hintLevel ?? 0);
     } else {
       setIsRevealed(false);
+      setInput('');
+      setHintLevel(0);
     }
-    setInput('');
-    setHintLevel(0);
     if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
       window.scrollTo({ top: 0, behavior: 'auto' });
     }
@@ -238,19 +257,20 @@ export function SentencePracticeView({
   const handleRatingSubmit = useCallback(
     async (rating: ReviewRating) => {
       if (submitting || queue.length === 0) return;
+      const attempt: SentenceAttemptSnapshot = { input, hintLevel };
       setInput('');
       setIsRevealed(false);
       setHintLevel(0);
       setSubmitting(true);
       try {
-        await onReview(rating);
+        await onReview(rating, attempt);
       } catch (err) {
         console.error('Failed to submit sentence review:', err);
       } finally {
         setSubmitting(false);
       }
     },
-    [submitting, queue.length, onReview]
+    [submitting, queue.length, onReview, input, hintLevel]
   );
 
   // Keyboard shortcuts
