@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   GraduationCap,
   BookOpen,
   ArrowRight,
   CalendarDays,
+  ChevronLeft,
+  ChevronRight,
   PenLine,
 } from 'lucide-react';
 import { ActivityDay, HomeSummary } from '../types';
@@ -70,9 +72,104 @@ export function Home() {
     return { allDays: days, weeks: weekList, monthLabels: labels };
   }, [summary]);
 
-  const selectedDay = useMemo(
-    () => (selectedDate ? allDays.find((d) => d.date === selectedDate) ?? null : null),
+  const selectedIndex = useMemo(
+    () => (selectedDate ? allDays.findIndex((d) => d.date === selectedDate) : -1),
     [allDays, selectedDate]
+  );
+
+  const selectedDay = useMemo(
+    () => (selectedIndex >= 0 ? allDays[selectedIndex] : null),
+    [allDays, selectedIndex]
+  );
+
+  const activeDay = useMemo(
+    () => selectedDay ?? (allDays.length > 0 ? allDays[allDays.length - 1] : null),
+    [allDays, selectedDay]
+  );
+
+  const activeDayId = activeDay?.date ? `heatmap-day-${activeDay.date}` : undefined;
+  const canGoPrevious = allDays.length > 0 && (selectedIndex === -1 || selectedIndex > 0);
+  const canGoNext = allDays.length > 0 && selectedIndex !== -1 && selectedIndex < allDays.length - 1;
+
+  const selectDayAtIndex = useCallback(
+    (nextIndex: number) => {
+      if (allDays.length === 0) return;
+      const clamped = Math.max(0, Math.min(allDays.length - 1, nextIndex));
+      const targetDay = allDays[clamped];
+      if (targetDay?.date) {
+        setSelectedDate(targetDay.date);
+      }
+    },
+    [allDays]
+  );
+
+  const handlePreviousDay = useCallback(() => {
+    if (allDays.length === 0) return;
+    if (selectedIndex === -1) {
+      selectDayAtIndex(allDays.length - 1);
+      return;
+    }
+    selectDayAtIndex(selectedIndex - 1);
+  }, [allDays.length, selectDayAtIndex, selectedIndex]);
+
+  const handleNextDay = useCallback(() => {
+    if (allDays.length === 0 || selectedIndex === -1) return;
+    selectDayAtIndex(selectedIndex + 1);
+  }, [allDays.length, selectDayAtIndex, selectedIndex]);
+
+  const handleGridFocus = useCallback(() => {
+    if (!selectedDate && allDays.length > 0) {
+      selectDayAtIndex(allDays.length - 1);
+    }
+  }, [allDays.length, selectDayAtIndex, selectedDate]);
+
+  const handleGridClick = useCallback((event: MouseEvent<HTMLDivElement>) => {
+    const cell = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-date]');
+    const date = cell?.dataset.date;
+    if (date) {
+      setSelectedDate(date);
+    }
+  }, []);
+
+  const handleGridKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      if (allDays.length === 0) return;
+      const currentIndex = selectedIndex === -1 ? allDays.length - 1 : selectedIndex;
+
+      switch (event.key) {
+        case 'ArrowUp':
+          event.preventDefault();
+          selectDayAtIndex(currentIndex - 1);
+          break;
+        case 'ArrowDown':
+          event.preventDefault();
+          selectDayAtIndex(currentIndex + 1);
+          break;
+        case 'ArrowLeft':
+          event.preventDefault();
+          selectDayAtIndex(currentIndex - 7);
+          break;
+        case 'ArrowRight':
+          event.preventDefault();
+          selectDayAtIndex(currentIndex + 7);
+          break;
+        case 'Home':
+          event.preventDefault();
+          selectDayAtIndex(0);
+          break;
+        case 'End':
+          event.preventDefault();
+          selectDayAtIndex(allDays.length - 1);
+          break;
+        case 'Escape':
+          event.preventDefault();
+          setSelectedDate(null);
+          break;
+        default:
+          break;
+      }
+    },
+    [allDays.length, selectDayAtIndex, selectedIndex]
   );
 
   if (loading && !summary) {
@@ -321,7 +418,7 @@ export function Home() {
           <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-border">
             <div className="flex items-center gap-2">
               <CalendarDays className="h-4 w-4 text-primary" />
-              <h2 className="font-serif text-lg font-medium text-foreground">
+              <h2 id="study-rhythm-heading" className="font-serif text-lg font-medium text-foreground">
                 Study Rhythm
               </h2>
               <span className="text-xs text-muted-foreground">Past 90 days</span>
@@ -366,22 +463,32 @@ export function Home() {
                   })}
                 </div>
 
-                <div className="flex gap-[3px] p-1 -m-1">
+                <div
+                  role="grid"
+                  tabIndex={0}
+                  aria-labelledby="study-rhythm-heading"
+                  aria-activedescendant={activeDayId}
+                  onFocus={handleGridFocus}
+                  onClick={handleGridClick}
+                  onKeyDown={handleGridKeyDown}
+                  className="flex gap-[3px] p-1 -m-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-card"
+                >
                   {weeks.map((week, colIdx) => (
-                    <div key={colIdx} className="flex flex-col gap-[3px] shrink-0">
+                    <div key={colIdx} role="row" className="flex flex-col gap-[3px] shrink-0">
                       {week.map((day, rowIdx) => {
                         const isSelected = Boolean(day.date && selectedDate === day.date);
                         const label = getTooltipText(day);
+                        const cellId = day.date ? `heatmap-day-${day.date}` : `heatmap-cell-${colIdx}-${rowIdx}`;
                         return (
-                          <button
+                          <div
                             key={day.date || `${colIdx}-${rowIdx}`}
-                            type="button"
+                            id={cellId}
+                            role="gridcell"
+                            data-date={day.date || undefined}
                             title={label}
                             aria-label={label}
-                            aria-pressed={isSelected}
-                            onClick={() => day.date && setSelectedDate(day.date)}
-                            onFocus={() => day.date && setSelectedDate(day.date)}
-                            className={`w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-[3px] transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-card ${getHeatmapColor(day.count)} ${
+                            aria-selected={isSelected}
+                            className={`w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-[3px] transition-colors cursor-pointer touch-manipulation ${getHeatmapColor(day.count)} ${
                               isSelected ? 'ring-2 ring-primary ring-offset-1 ring-offset-card' : ''
                             }`}
                           />
@@ -395,35 +502,56 @@ export function Home() {
           </div>
 
           {/* Quiet Legend & Selected-Day Readout */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-border text-[11px] sm:text-xs text-muted-foreground">
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <div className="space-y-3 pt-3 border-t border-border text-[11px] sm:text-xs text-muted-foreground">
+            <div className="min-w-0">
               {selectedDay ? (
-                <>
-                  <span className="tabular-nums text-foreground">
-                    {formatSelectedDayBreakdown(selectedDay)}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDate(null)}
-                    className="text-muted-foreground hover:text-foreground underline underline-offset-2 transition-colors cursor-pointer touch-manipulation"
-                  >
-                    Clear
-                  </button>
-                </>
+                <p className="tabular-nums text-foreground leading-snug">
+                  {formatSelectedDayBreakdown(selectedDay)}
+                </p>
               ) : (
-                <span className="tabular-nums">
+                <p className="tabular-nums leading-snug">
                   {activeDaysCount} active {activeDaysCount === 1 ? 'day' : 'days'}
-                </span>
+                </p>
               )}
             </div>
-            <div className="flex items-center gap-1.5 shrink-0 text-[11px]">
-              <span>Less</span>
-              <div className="w-2.5 h-2.5 rounded-[2px] bg-secondary/75 border border-border/60" />
-              <div className="w-2.5 h-2.5 rounded-[2px] bg-primary/20" />
-              <div className="w-2.5 h-2.5 rounded-[2px] bg-primary/45" />
-              <div className="w-2.5 h-2.5 rounded-[2px] bg-primary/70" />
-              <div className="w-2.5 h-2.5 rounded-[2px] bg-primary" />
-              <span>More</span>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  aria-label="Previous day"
+                  disabled={!canGoPrevious}
+                  onClick={handlePreviousDay}
+                  className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] md:min-h-[32px] md:min-w-[32px] rounded-xl md:rounded-lg border border-border bg-card text-foreground hover:bg-secondary/60 disabled:opacity-40 disabled:bg-secondary/40 disabled:cursor-not-allowed transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-card"
+                >
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next day"
+                  disabled={!canGoNext}
+                  onClick={handleNextDay}
+                  className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] md:min-h-[32px] md:min-w-[32px] rounded-xl md:rounded-lg border border-border bg-card text-foreground hover:bg-secondary/60 disabled:opacity-40 disabled:bg-secondary/40 disabled:cursor-not-allowed transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-card"
+                >
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  disabled={!selectedDay}
+                  onClick={() => setSelectedDate(null)}
+                  className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 px-2 rounded-xl md:rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary/50 md:hover:bg-transparent md:underline underline-offset-2 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-card"
+                >
+                  Clear
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0 text-[11px]">
+                <span>Less</span>
+                <div className="w-2.5 h-2.5 rounded-[2px] bg-secondary/75 border border-border/60" />
+                <div className="w-2.5 h-2.5 rounded-[2px] bg-primary/20" />
+                <div className="w-2.5 h-2.5 rounded-[2px] bg-primary/45" />
+                <div className="w-2.5 h-2.5 rounded-[2px] bg-primary/70" />
+                <div className="w-2.5 h-2.5 rounded-[2px] bg-primary" />
+                <span>More</span>
+              </div>
             </div>
           </div>
         </Card>
