@@ -2,13 +2,20 @@ import os from 'os';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
+import { rateLimit } from 'express-rate-limit';
 
 import wordsRouter from './routes/words';
 import studyRouter from './routes/study';
 import homeRouter from './routes/home';
 import foldersRouter from './routes/folders';
 import dataRouter from './routes/data';
-import syncRouter from './routes/sync';
+import { createSyncRouter } from './routes/sync';
+import {
+  createLanAuthMiddleware,
+  createLanTokenManager,
+  isLoopbackAddress,
+  type LanTokenManager,
+} from './lanAuth';
 
 /**
  * Browser and Capacitor WebView origins allowed to call the API (see D018).
@@ -38,14 +45,20 @@ const CUSTOM_BODY_LIMIT_PATHS = new Set(['/api/data/import', '/api/sync']);
 export interface CreateAppOptions {
   lanMode?: boolean;
   allowedLanOrigins?: string[];
+  tokenManager?: LanTokenManager;
+  port?: number;
+  lanRateLimit?: {
+    windowMs?: number;
+    limit?: number;
+  };
 }
 
 /** Expected application ports allowed for cross-origin LAN requests when --lan is enabled. */
 export const ALLOWED_LAN_PORTS: ReadonlySet<string> = new Set(['3001', '4173', '5173']);
 
 const ALLOWED_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'];
-const LOCAL_ALLOWED_HEADERS = ['Content-Type', 'X-Confirm-Replace'];
-const LAN_ALLOWED_HEADERS = ['Content-Type'];
+const LOCAL_ALLOWED_HEADERS = ['Content-Type', 'Authorization', 'X-Confirm-Replace'];
+const LAN_ALLOWED_HEADERS = ['Content-Type', 'Authorization'];
 
 /** Strict http(s) origin with explicit port and no credentials, path, query, or fragment. */
 const LAN_ORIGIN_REGEX = /^https?:\/\/([^/:?#\s@]+):(\d+)$/i;
@@ -148,6 +161,15 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
     lanMode: options.lanMode ?? false,
     allowedLanOrigins: options.allowedLanOrigins,
   };
+  const tokenManager = options.tokenManager ?? createLanTokenManager();
+  const lanRateLimiter = rateLimit({
+    windowMs: options.lanRateLimit?.windowMs ?? 15 * 60 * 1000,
+    limit: options.lanRateLimit?.limit ?? 100,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: (req) => isLoopbackAddress(req.socket?.remoteAddress),
+    message: { error: 'Too many requests, please try again later' },
+  });
 
   app.disable('x-powered-by');
   app.use(securityHeaders);
@@ -164,6 +186,8 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
       });
     })
   );
+  app.use(lanRateLimiter);
+  app.use(createLanAuthMiddleware(tokenManager));
   app.use(jsonBodyParser);
 
   app.use('/api/words', wordsRouter);
@@ -172,7 +196,7 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
   app.use('/api/dashboard', homeRouter);
   app.use('/api/folders', foldersRouter);
   app.use('/api/data', dataRouter);
-  app.use('/api/sync', syncRouter);
+  app.use('/api/sync', createSyncRouter({ tokenManager, port: options.port }));
 
   // Health check endpoint
   app.get('/api/health', (_req, res) => {

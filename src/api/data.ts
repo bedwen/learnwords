@@ -2,7 +2,7 @@ import { ExportData, CsvImportResult, SyncBundle, SyncMergeResult } from '../typ
 import { localRepository } from '../storage/localRepository';
 import { clearCache } from './cache';
 import { isMobileApp } from '../platform';
-import { normalizePeerUrl } from '../sync/autoSync';
+import { normalizePeerUrl, getStoredPeerToken } from '../sync/autoSync';
 
 export type { ExportData, CsvImportResult, SyncBundle, SyncMergeResult };
 
@@ -160,8 +160,25 @@ export async function importSyncBundle(file: File): Promise<SyncMergeResult> {
   return data.result;
 }
 
+export async function rotateLanSyncToken(): Promise<string> {
+  const url = new URL('/api/sync/token/rotate', getOrigin());
+  const res = await fetch(url.toString(), {
+    method: 'POST',
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.error || 'Failed to rotate LAN pairing token');
+  }
+  const data = await res.json();
+  if (!data?.pairingToken || typeof data.pairingToken !== 'string') {
+    throw new Error('Server did not return a new pairing token');
+  }
+  return data.pairingToken;
+}
+
 export async function syncWithLanPeer(
-  peerUrl?: string
+  peerUrl?: string,
+  peerToken?: string
 ): Promise<{ success: boolean; result: SyncMergeResult; summary: string }> {
   let normalizedUrl = normalizePeerUrl(peerUrl);
   if (!normalizedUrl && !isMobileApp()) {
@@ -169,6 +186,14 @@ export async function syncWithLanPeer(
   }
   if (!normalizedUrl) {
     throw new Error("Please enter your computer's LAN IP address (e.g. 192.168.1.100:3001).");
+  }
+
+  const resolvedToken = (peerToken !== undefined ? peerToken : getStoredPeerToken() ?? '').trim();
+  const peerHeaders: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (resolvedToken) {
+    peerHeaders['Authorization'] = `Bearer ${resolvedToken}`;
   }
 
   if (isMobileApp()) {
@@ -180,9 +205,7 @@ export async function syncWithLanPeer(
     try {
       response = await fetch(`${normalizedUrl}/api/sync`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: peerHeaders,
         body: JSON.stringify({ bundle: localBundle }),
         signal: controller.signal,
       });
@@ -192,6 +215,9 @@ export async function syncWithLanPeer(
 
     if (!response.ok) {
       const errorBody = await response.json().catch(() => ({}));
+      if (response.status === 401) {
+        throw new Error(errorBody.error || 'LAN Sync unauthorized: check your pairing token');
+      }
       throw new Error(errorBody.error || `LAN Sync failed with status ${response.status}`);
     }
 
@@ -246,9 +272,7 @@ export async function syncWithLanPeer(
   try {
     response = await fetch(`${normalizedUrl}/api/sync`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: peerHeaders,
       body: JSON.stringify({ bundle: localBundle }),
       signal: controller.signal,
     });
@@ -258,6 +282,9 @@ export async function syncWithLanPeer(
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+      throw new Error(errorBody.error || 'LAN Sync unauthorized: check your pairing token');
+    }
     throw new Error(errorBody.error || `LAN Sync failed with status ${response.status}`);
   }
 
