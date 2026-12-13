@@ -5,6 +5,7 @@ import {
   Check,
   RotateCw,
   BookOpen,
+  Lightbulb,
 } from 'lucide-react';
 import {
   WordWithState,
@@ -12,10 +13,10 @@ import {
   Folder,
   SentencePracticeDirection,
 } from '../../types';
-import { getNextIntervalPreviews } from '../../learning/learningEngine';
 import { isMobileApp } from '../../platform';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
+import { SrsRatingBar } from './SrsRatingBar';
 
 const DIRECTION_STORAGE_KEY = 'learnwords_sentence_direction';
 
@@ -36,46 +37,11 @@ export function shouldAutoFocusSentenceInput(): boolean {
   }
   return true;
 }
-
-const RATING_CONFIG: Array<{
-  rating: ReviewRating;
-  label: string;
-  keyHint: string;
-  className: string;
-}> = [
-  {
-    rating: 'again',
-    label: 'Again',
-    keyHint: '1',
-    className:
-      'bg-recall-again/10 text-recall-again border-recall-again/25 hover:bg-recall-again/15 active:bg-recall-again/25',
-  },
-  {
-    rating: 'hard',
-    label: 'Hard',
-    keyHint: '2',
-    className:
-      'bg-recall-hard/10 text-recall-hard border-recall-hard/25 hover:bg-recall-hard/15 active:bg-recall-hard/25',
-  },
-  {
-    rating: 'good',
-    label: 'Good',
-    keyHint: '3',
-    className:
-      'bg-recall-good/10 text-recall-good border-recall-good/30 hover:bg-recall-good/15 active:bg-recall-good/25',
-  },
-  {
-    rating: 'easy',
-    label: 'Easy',
-    keyHint: '4',
-    className:
-      'bg-recall-easy/10 text-recall-easy border-recall-easy/25 hover:bg-recall-easy/15 active:bg-recall-easy/25',
-  },
-];
-
 interface SentencePracticeViewProps {
   queue: WordWithState[];
   folders: Folder[];
+  isReDrill?: boolean;
+  canRequeue?: boolean;
   onReview: (rating: ReviewRating) => Promise<void>;
   onSwitchToFlashcards: () => void;
   onRefreshQueue: () => void;
@@ -85,6 +51,8 @@ interface SentencePracticeViewProps {
 export function SentencePracticeView({
   queue,
   folders,
+  isReDrill = false,
+  canRequeue = true,
   onReview,
   onSwitchToFlashcards,
   onRefreshQueue,
@@ -106,19 +74,21 @@ export function SentencePracticeView({
 
   const [input, setInput] = useState('');
   const [isRevealed, setIsRevealed] = useState(defaultRevealed);
+  const [hintLevel, setHintLevel] = useState<0 | 1 | 2>(0);
   const [submitting, setSubmitting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const currentWord = queue[0];
 
-  // Reset input, revelation state, and scroll position whenever the active card changes
+  // Reset input, hint, revelation state, and scroll position whenever the active card or direction changes
   useEffect(() => {
     setIsRevealed(false);
     setInput('');
+    setHintLevel(0);
     if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
       window.scrollTo({ top: 0, behavior: 'auto' });
     }
-  }, [currentWord?.id]);
+  }, [currentWord?.id, direction]);
 
   // Focus input on desktop when moving to a new word; skip on mobile/touch devices
   useEffect(() => {
@@ -129,6 +99,7 @@ export function SentencePracticeView({
 
   const handleDirectionChange = (newDirection: SentencePracticeDirection) => {
     setDirection(newDirection);
+    setHintLevel(0);
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(DIRECTION_STORAGE_KEY, newDirection);
@@ -143,11 +114,16 @@ export function SentencePracticeView({
     setIsRevealed(true);
   }, [isRevealed, queue.length]);
 
+  const handleShowHint = useCallback(() => {
+    setHintLevel((prev) => (prev < 2 ? ((prev + 1) as 1 | 2) : 2));
+  }, []);
+
   const handleRatingSubmit = useCallback(
     async (rating: ReviewRating) => {
       if (submitting || queue.length === 0) return;
       setInput('');
       setIsRevealed(false);
+      setHintLevel(0);
       setSubmitting(true);
       try {
         await onReview(rating);
@@ -248,9 +224,8 @@ export function SentencePracticeView({
       ? currentWord.example_translation
       : currentWord.example_sentence;
 
-  const intervalPreviews = getNextIntervalPreviews(
-    currentWord.learning_state.sentence_interval_step ?? currentWord.learning_state.interval_step
-  );
+  const sentenceIntervalStep =
+    currentWord.learning_state.sentence_interval_step ?? currentWord.learning_state.interval_step;
 
   return (
     <div className="flex flex-col items-center w-full max-w-[640px] mx-auto space-y-3 sm:space-y-4">
@@ -285,20 +260,30 @@ export function SentencePracticeView({
       {/* Main Prompt Card */}
       <Card className="w-full p-4 sm:p-8 space-y-3.5 sm:space-y-5">
         {/* Card Header */}
-        <div className="flex items-center justify-between text-xs text-muted-foreground border-b border-border pb-2.5 sm:pb-3">
+        <div className="flex items-center justify-between text-xs text-muted-foreground border-b border-border pb-2.5 sm:pb-3 gap-2">
           <span className="truncate max-w-[55%]">{getWordFolderLabels(currentWord)}</span>
-          <span className="shrink-0 tabular-nums">
-            {currentWord.level} · {getStatusLabel(currentWord.learning_state.sentence_mastery ?? currentWord.learning_state.mastery)}
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            {isReDrill && (
+              <span
+                className="text-xs font-medium text-recall-again tracking-tight"
+                data-testid="redrill-tag"
+              >
+                Re-drill
+              </span>
+            )}
+            <span className="tabular-nums">
+              {currentWord.level} · {getStatusLabel(currentWord.learning_state.sentence_mastery ?? currentWord.learning_state.mastery)}
+            </span>
+          </div>
         </div>
 
         {/* Prompt Content */}
         <div className="space-y-2 sm:space-y-3 py-0.5 sm:py-1 text-left">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="uppercase tracking-[0.12em] text-muted-foreground font-medium">
               {direction === 'sentence_to_translation' ? 'Translate Sentence' : 'Write Sentence'}
             </span>
-            {!(direction === 'translation_to_sentence' && !isRevealed) && (
+            {direction === 'sentence_to_translation' || isRevealed ? (
               <span className="text-muted-foreground">
                 Target:{' '}
                 <strong className="font-serif font-medium text-foreground text-sm select-text">
@@ -308,6 +293,35 @@ export function SentencePracticeView({
                   <span className="font-serif italic ml-1">({currentWord.part_of_speech})</span>
                 )}
               </span>
+            ) : (
+              <div className="flex items-center gap-2" data-testid="sentence-hint-controls">
+                {hintLevel >= 1 && (
+                  <span
+                    className="text-muted-foreground font-serif italic"
+                    data-testid="sentence-hint-pos"
+                  >
+                    {currentWord.part_of_speech || 'Part of speech unavailable'}
+                  </span>
+                )}
+                {hintLevel === 2 ? (
+                  <span className="text-muted-foreground" data-testid="sentence-hint-word">
+                    · Target:{' '}
+                    <strong className="font-serif font-medium text-foreground text-sm select-text">
+                      {currentWord.word}
+                    </strong>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleShowHint}
+                    data-testid="btn-show-hint"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/70 border border-border/80 transition-colors cursor-pointer touch-manipulation"
+                  >
+                    <Lightbulb className="h-3.5 w-3.5" />
+                    <span>{hintLevel === 0 ? 'Show hint' : 'Show target word'}</span>
+                  </button>
+                )}
+              </div>
             )}
           </div>
 
@@ -333,7 +347,7 @@ export function SentencePracticeView({
               placeholder={
                 direction === 'sentence_to_translation'
                   ? 'Write your translation...'
-                  : 'Write the sentence in English...'
+                  : 'Write the sentence from memory...'
               }
               className="w-full rounded-xl border border-input bg-background px-4 py-3 text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:border-primary transition-colors resize-none"
             />
@@ -393,30 +407,12 @@ export function SentencePracticeView({
             </div>
 
             {/* SRS Self-Assessment Buttons */}
-            <div className="space-y-2 sm:space-y-2.5">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5 w-full">
-                {RATING_CONFIG.map(({ rating, label, keyHint, className }) => (
-                  <button
-                    key={rating}
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => handleRatingSubmit(rating)}
-                    className={`relative flex flex-col items-center justify-center min-h-[54px] py-2 px-3 rounded-xl border transition-colors cursor-pointer touch-manipulation disabled:opacity-50 ${className}`}
-                  >
-                    <span className="font-semibold text-sm leading-tight">{label}</span>
-                    <span className="text-[11px] opacity-90 mt-0.5 tabular-nums">
-                      {intervalPreviews[rating]}
-                    </span>
-                    <span className="hidden sm:inline-block absolute top-1.5 right-2 text-[10px] opacity-75 font-mono">
-                      {keyHint}
-                    </span>
-                  </button>
-                ))}
-              </div>
-              <p className="hidden md:block text-center text-xs text-muted-foreground">
-                Rate recall with keys <kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[11px] font-sans text-foreground">1</kbd>–<kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[11px] font-sans text-foreground">4</kbd>
-              </p>
-            </div>
+            <SrsRatingBar
+              intervalStep={sentenceIntervalStep}
+              canRequeue={canRequeue}
+              disabled={submitting}
+              onRate={handleRatingSubmit}
+            />
           </div>
         )}
       </Card>
