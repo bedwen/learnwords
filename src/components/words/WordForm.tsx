@@ -4,6 +4,7 @@ import { Input } from '../ui/Input';
 import { Textarea } from '../ui/Textarea';
 import { Select } from '../ui/Select';
 import { Button } from '../ui/Button';
+import { useModalDismiss } from '../ui/Modal';
 import { WordWithState, CEFRLevel, Folder } from '../../types';
 import { getFolders } from '../../api/folders';
 import { isSentencePracticeReady } from './WordsTable';
@@ -12,12 +13,66 @@ export interface WordFormSubmitOptions {
   keepOpen?: boolean;
 }
 
+export interface WordFormSnapshot {
+  word: string;
+  meaning: string;
+  level: CEFRLevel;
+  partOfSpeech: string;
+  exampleSentence: string;
+  exampleTranslation: string;
+  notes: string;
+  selectedFolderIds: string[];
+}
+
+function areStringSetsEqual(a: readonly string[], b: readonly string[]): boolean {
+  const setA = new Set(a);
+  const setB = new Set(b);
+  if (setA.size !== setB.size) return false;
+  for (const item of setA) {
+    if (!setB.has(item)) return false;
+  }
+  return true;
+}
+
+export function buildWordFormBaseline(
+  initialData?: WordWithState,
+  preSelectedFolderIds?: string[]
+): WordFormSnapshot {
+  return {
+    word: initialData?.word || '',
+    meaning: initialData?.meaning || '',
+    level: initialData?.level || 'B1',
+    partOfSpeech: initialData?.part_of_speech || '',
+    exampleSentence: initialData?.example_sentence || '',
+    exampleTranslation: initialData?.example_translation || '',
+    notes: initialData?.notes || '',
+    selectedFolderIds: [...(initialData?.folderIds || preSelectedFolderIds || [])],
+  };
+}
+
+export function isWordFormDirty(
+  current: WordFormSnapshot,
+  baseline: WordFormSnapshot
+): boolean {
+  return (
+    current.word !== baseline.word ||
+    current.meaning !== baseline.meaning ||
+    current.level !== baseline.level ||
+    current.partOfSpeech !== baseline.partOfSpeech ||
+    current.exampleSentence !== baseline.exampleSentence ||
+    current.exampleTranslation !== baseline.exampleTranslation ||
+    current.notes !== baseline.notes ||
+    !areStringSetsEqual(current.selectedFolderIds, baseline.selectedFolderIds)
+  );
+}
+
 interface WordFormProps {
   initialData?: WordWithState;
   folders?: Folder[];
   onSubmit: (data: any, options?: WordFormSubmitOptions) => Promise<void>;
   onCancel: () => void;
   preSelectedFolderIds?: string[];
+  onDirtyChange?: (isDirty: boolean) => void;
 }
 
 export function hasOptionalWordDetails(
@@ -40,7 +95,12 @@ export function WordForm({
   onSubmit,
   onCancel,
   preSelectedFolderIds,
+  onDirtyChange,
 }: WordFormProps) {
+  const modalDismiss = useModalDismiss();
+  const [baseline, setBaseline] = useState<WordFormSnapshot>(() =>
+    buildWordFormBaseline(initialData, preSelectedFolderIds)
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showMoreDetails, setShowMoreDetails] = useState(() =>
@@ -50,20 +110,36 @@ export function WordForm({
   const wordInputRef = useRef<HTMLInputElement>(null);
   const submitModeRef = useRef<'close' | 'addAnother'>('close');
 
-  const [word, setWord] = useState(initialData?.word || '');
-  const [meaning, setMeaning] = useState(initialData?.meaning || '');
-  const [level, setLevel] = useState<CEFRLevel>(initialData?.level || 'B1');
-  const [partOfSpeech, setPartOfSpeech] = useState(initialData?.part_of_speech || '');
-  const [exampleSentence, setExampleSentence] = useState(initialData?.example_sentence || '');
-  const [exampleTranslation, setExampleTranslation] = useState(initialData?.example_translation || '');
-  const [notes, setNotes] = useState(initialData?.notes || '');
+  const [word, setWord] = useState(baseline.word);
+  const [meaning, setMeaning] = useState(baseline.meaning);
+  const [level, setLevel] = useState<CEFRLevel>(baseline.level);
+  const [partOfSpeech, setPartOfSpeech] = useState(baseline.partOfSpeech);
+  const [exampleSentence, setExampleSentence] = useState(baseline.exampleSentence);
+  const [exampleTranslation, setExampleTranslation] = useState(baseline.exampleTranslation);
+  const [notes, setNotes] = useState(baseline.notes);
 
   // Folder selection
   const [fetchedFolders, setFetchedFolders] = useState<Folder[]>([]);
   const folders = foldersProp ?? fetchedFolders;
-  const [selectedFolderIds, setSelectedFolderIds] = useState<string[]>(
-    initialData?.folderIds || preSelectedFolderIds || []
+  const [selectedFolderIds, setSelectedFolderIds] = useState<string[]>(baseline.selectedFolderIds);
+
+  const dirty = isWordFormDirty(
+    {
+      word,
+      meaning,
+      level,
+      partOfSpeech,
+      exampleSentence,
+      exampleTranslation,
+      notes,
+      selectedFolderIds,
+    },
+    baseline
   );
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   useEffect(() => {
     wordInputRef.current?.focus();
@@ -108,16 +184,40 @@ export function WordForm({
       };
       await onSubmit(payload, keepOpen ? { keepOpen: true } : undefined);
       if (keepOpen) {
+        const nextBaseline: WordFormSnapshot = {
+          word: '',
+          meaning: '',
+          level,
+          partOfSpeech: '',
+          exampleSentence: '',
+          exampleTranslation: '',
+          notes: '',
+          selectedFolderIds: [...selectedFolderIds],
+        };
+        setBaseline(nextBaseline);
         setWord('');
         setMeaning('');
         setPartOfSpeech('');
         setExampleSentence('');
         setExampleTranslation('');
         setNotes('');
+        onDirtyChange?.(false);
         setLoading(false);
         requestAnimationFrame(() => {
           wordInputRef.current?.focus();
         });
+      } else {
+        setBaseline({
+          word,
+          meaning,
+          level,
+          partOfSpeech,
+          exampleSentence,
+          exampleTranslation,
+          notes,
+          selectedFolderIds: [...selectedFolderIds],
+        });
+        onDirtyChange?.(false);
       }
     } catch (err: any) {
       setError(err.message || 'An error occurred');
@@ -309,42 +409,50 @@ export function WordForm({
         </div>
       </div>
 
-      <div
-        data-testid="word-form-footer"
-        className="shrink-0 flex flex-wrap items-center justify-end gap-2 sm:gap-3 px-5 sm:px-6 pt-3.5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-5 border-t border-border bg-card"
-      >
-        <Button
-          type="button"
-          variant={initialData ? 'secondary' : 'ghost'}
-          onClick={onCancel}
-          className="px-3 sm:px-4 text-muted-foreground hover:text-foreground"
+      {!modalDismiss.isDiscardConfirmVisible && (
+        <div
+          data-testid="word-form-footer"
+          className="shrink-0 flex flex-wrap items-center justify-end gap-2 sm:gap-3 px-5 sm:px-6 pt-3.5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-5 border-t border-border bg-card"
         >
-          Cancel
-        </Button>
-        {!initialData && (
+          <Button
+            type="button"
+            variant={initialData ? 'secondary' : 'ghost'}
+            onClick={() => {
+              if (modalDismiss.requestDismiss) {
+                modalDismiss.requestDismiss();
+              } else {
+                onCancel();
+              }
+            }}
+            className="px-3 sm:px-4 text-muted-foreground hover:text-foreground"
+          >
+            Cancel
+          </Button>
+          {!initialData && (
+            <Button
+              type="submit"
+              variant="secondary"
+              disabled={loading}
+              onClick={() => {
+                submitModeRef.current = 'addAnother';
+              }}
+              className="px-3 sm:px-4"
+            >
+              Save &amp; Add Another
+            </Button>
+          )}
           <Button
             type="submit"
-            variant="secondary"
             disabled={loading}
             onClick={() => {
-              submitModeRef.current = 'addAnother';
+              submitModeRef.current = 'close';
             }}
-            className="px-3 sm:px-4"
+            className="px-4"
           >
-            Save &amp; Add Another
+            {loading ? 'Saving...' : 'Save'}
           </Button>
-        )}
-        <Button
-          type="submit"
-          disabled={loading}
-          onClick={() => {
-            submitModeRef.current = 'close';
-          }}
-          className="px-4"
-        >
-          {loading ? 'Saving...' : 'Save'}
-        </Button>
-      </div>
+        </div>
+      )}
     </form>
   );
 }

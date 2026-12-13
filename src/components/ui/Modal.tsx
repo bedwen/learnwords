@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useBackButtonHandler } from '../../context/BackButtonContext';
@@ -8,6 +8,54 @@ export const MODAL_DRAG_FLICK_MIN_OFFSET_PX = 40;
 export const MODAL_DRAG_FLICK_VELOCITY_PX_PER_MS = 0.5;
 
 const MOBILE_BREAKPOINT_PX = 640;
+
+export type ModalDismissTrigger =
+  | 'escape'
+  | 'back'
+  | 'backdrop'
+  | 'close-button'
+  | 'drag'
+  | 'cancel';
+
+export type ModalDismissOutcome = 'close' | 'show-confirm' | 'cancel-confirm';
+
+/**
+ * Pure state-transition resolver for Modal dismiss gestures.
+ * - Unmodified modals always close immediately on the first gesture.
+ * - Dirty modals reveal the inline discard confirmation strip instead of closing.
+ * - Pressing Escape or Android hardware Back while the confirmation strip is visible
+ *   cancels the discard prompt and returns to editing, never silently discarding.
+ */
+export function resolveModalDismissAction(
+  hasUnsavedChanges: boolean,
+  isConfirmVisible: boolean,
+  trigger: ModalDismissTrigger
+): ModalDismissOutcome {
+  if (!hasUnsavedChanges) {
+    return 'close';
+  }
+  if (isConfirmVisible) {
+    if (trigger === 'escape' || trigger === 'back') {
+      return 'cancel-confirm';
+    }
+    return 'show-confirm';
+  }
+  return 'show-confirm';
+}
+
+export interface ModalDismissContextValue {
+  requestDismiss?: () => void;
+  isDiscardConfirmVisible: boolean;
+}
+
+const ModalDismissContext = createContext<ModalDismissContextValue>({
+  requestDismiss: undefined,
+  isDiscardConfirmVisible: false,
+});
+
+export function useModalDismiss(): ModalDismissContextValue {
+  return useContext(ModalDismissContext);
+}
 
 /**
  * Clamps vertical drag delta for bottom-sheet dismissal (downward only).
@@ -72,6 +120,10 @@ export interface ModalProps {
   className?: string;
   scrollable?: boolean;
   hideCloseButton?: boolean;
+  hasUnsavedChanges?: boolean;
+  discardPromptTitle?: string;
+  keepEditingLabel?: string;
+  discardChangesLabel?: string;
 }
 
 export function Modal({
@@ -83,15 +135,85 @@ export function Modal({
   className = '',
   scrollable = true,
   hideCloseButton = false,
+  hasUnsavedChanges = false,
+  discardPromptTitle = 'Discard unsaved changes?',
+  keepEditingLabel = 'Keep Editing',
+  discardChangesLabel = 'Discard Changes',
 }: ModalProps) {
-  useBackButtonHandler(isOpen, onClose);
-
   const dialogRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const keepEditingButtonRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   const [dragOffset, setDragOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [viewportMetrics, setViewportMetrics] = useState<MobileViewportMetrics | null>(null);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
+
+  const restoreEditingFocus = useCallback(() => {
+    requestAnimationFrame(() => {
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      const previous = previousFocusRef.current;
+      if (previous && previous.isConnected && dialog.contains(previous)) {
+        previous.focus();
+        return;
+      }
+      const firstField = dialog.querySelector<HTMLElement>(
+        'input:not([disabled]), textarea:not([disabled]), select:not([disabled])'
+      );
+      firstField?.focus();
+    });
+  }, []);
+
+  const handleKeepEditing = useCallback(() => {
+    setShowDiscardConfirm(false);
+    restoreEditingFocus();
+  }, [restoreEditingFocus]);
+
+  const handleConfirmDiscard = useCallback(() => {
+    setShowDiscardConfirm(false);
+    onClose();
+  }, [onClose]);
+
+  const handleDismiss = useCallback(
+    (trigger: ModalDismissTrigger) => {
+      const outcome = resolveModalDismissAction(hasUnsavedChanges, showDiscardConfirm, trigger);
+      if (outcome === 'close') {
+        setShowDiscardConfirm(false);
+        onClose();
+        return;
+      }
+      if (outcome === 'cancel-confirm') {
+        handleKeepEditing();
+        return;
+      }
+      if (!showDiscardConfirm && typeof document !== 'undefined') {
+        const active = document.activeElement as HTMLElement | null;
+        if (active && dialogRef.current?.contains(active)) {
+          previousFocusRef.current = active;
+        }
+      }
+      setShowDiscardConfirm(true);
+      requestAnimationFrame(() => {
+        keepEditingButtonRef.current?.focus();
+      });
+    },
+    [hasUnsavedChanges, showDiscardConfirm, onClose, handleKeepEditing]
+  );
+
+  const handleBackButton = useCallback(() => {
+    handleDismiss('back');
+    return true;
+  }, [handleDismiss]);
+
+  useBackButtonHandler(isOpen, handleBackButton);
+
+  useEffect(() => {
+    if (!isOpen || !hasUnsavedChanges) {
+      setShowDiscardConfirm(false);
+    }
+  }, [isOpen, hasUnsavedChanges]);
 
   const dragStateRef = useRef<{
     source: 'pointer' | 'touch' | null;
@@ -136,21 +258,33 @@ export function Modal({
   }, []);
 
   useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
     if (isOpen) {
-      document.addEventListener('keydown', handleEsc);
       document.body.style.overflow = 'hidden';
     } else {
       resetDrag();
       setViewportMetrics(null);
+      setShowDiscardConfirm(false);
+      previousFocusRef.current = null;
     }
     return () => {
-      document.removeEventListener('keydown', handleEsc);
       document.body.style.overflow = 'unset';
     };
-  }, [isOpen, onClose, resetDrag]);
+  }, [isOpen, resetDrag]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        handleDismiss('escape');
+      }
+    };
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [isOpen, handleDismiss]);
 
   // Cap mobile bottom-sheet height to visualViewport when soft keyboard opens
   useEffect(() => {
@@ -241,7 +375,7 @@ export function Modal({
     const elapsed = Date.now() - state.startTime;
     resetDrag();
     if (!cancelled && shouldDismissModalDrag(offset, elapsed)) {
-      onClose();
+      handleDismiss('drag');
     }
   };
 
@@ -279,9 +413,13 @@ export function Modal({
     const elapsed = Date.now() - state.startTime;
     resetDrag();
     if (!cancelled && shouldDismissModalDrag(offset, elapsed)) {
-      onClose();
+      handleDismiss('drag');
     }
   };
+
+  const requestDismiss = useCallback(() => {
+    handleDismiss('cancel');
+  }, [handleDismiss]);
 
   if (!isOpen) return null;
 
@@ -303,8 +441,9 @@ export function Modal({
     >
       {/* Backdrop */}
       <div
+        data-testid="modal-backdrop"
         className="fixed inset-0 bg-foreground/35 dark:bg-black/65 transition-opacity"
-        onClick={onClose}
+        onClick={() => handleDismiss('backdrop')}
         aria-hidden="true"
       />
       {/* Dialog card */}
@@ -353,7 +492,7 @@ export function Modal({
             {!hideCloseButton && (
               <button
                 type="button"
-                onClick={onClose}
+                onClick={() => handleDismiss('close-button')}
                 className="inline-flex items-center justify-center h-11 w-11 md:h-9 md:w-9 -mr-2 -mt-2 md:-mr-1.5 md:-mt-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors focus:outline-none focus:ring-2 focus:ring-ring touch-manipulation shrink-0"
                 aria-label="Close modal"
               >
@@ -362,16 +501,54 @@ export function Modal({
             )}
           </div>
         </div>
-        <div
-          ref={bodyRef}
-          className={
-            scrollable
-              ? 'flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-6 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:pb-6'
-              : 'flex-1 min-h-0 flex flex-col overflow-hidden'
-          }
+        <ModalDismissContext.Provider
+          value={{
+            requestDismiss,
+            isDiscardConfirmVisible: showDiscardConfirm,
+          }}
         >
-          {children}
-        </div>
+          <div
+            ref={bodyRef}
+            className={
+              scrollable
+                ? 'flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-6 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:pb-6'
+                : 'flex-1 min-h-0 flex flex-col overflow-hidden'
+            }
+          >
+            {children}
+          </div>
+        </ModalDismissContext.Provider>
+        {showDiscardConfirm && (
+          <div
+            data-testid="modal-discard-confirmation"
+            role="group"
+            aria-label="Discard unsaved changes confirmation"
+            className="shrink-0 border-t border-border bg-secondary/50 px-5 sm:px-6 pt-3.5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+          >
+            <p className="text-sm sm:text-[13.5px] font-medium text-foreground">
+              {discardPromptTitle}
+            </p>
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+              <button
+                type="button"
+                data-testid="modal-discard-changes-btn"
+                onClick={handleConfirmDiscard}
+                className="inline-flex items-center justify-center whitespace-nowrap min-h-[44px] md:min-h-[38px] px-3.5 py-2 rounded-xl border border-border bg-card hover:bg-secondary/70 active:scale-[0.99] text-sm sm:text-[13px] font-medium text-recall-again transition-colors cursor-pointer touch-manipulation focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-card"
+              >
+                {discardChangesLabel}
+              </button>
+              <button
+                ref={keepEditingButtonRef}
+                type="button"
+                data-testid="modal-keep-editing-btn"
+                onClick={handleKeepEditing}
+                className="inline-flex items-center justify-center whitespace-nowrap min-h-[44px] md:min-h-[38px] px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 active:scale-[0.99] text-sm sm:text-[13px] font-medium text-primary-foreground transition-colors cursor-pointer touch-manipulation focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-card"
+              >
+                {keepEditingLabel}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

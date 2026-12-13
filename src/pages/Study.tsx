@@ -191,6 +191,7 @@ export function Study({ folderId }: StudyProps = {}) {
 
   // In-session word editing modal & leave confirmation sheet
   const [editingWord, setEditingWord] = useState<WordWithState | null>(null);
+  const [isEditWordDirty, setIsEditWordDirty] = useState(false);
   const [pendingLeaveAction, setPendingLeaveAction] = useState<StudyLeaveAction | null>(null);
   const leaveConfirmOpen = pendingLeaveAction !== null;
 
@@ -631,6 +632,7 @@ export function Study({ folderId }: StudyProps = {}) {
         pendingReviewRef.current = patchedPending;
         setPendingReview(patchedPending);
       }
+      setIsEditWordDirty(false);
       setEditingWord(null);
       toast.success('Word updated');
     },
@@ -1633,16 +1635,24 @@ export function Study({ folderId }: StudyProps = {}) {
       {/* In-Session Word Edit Modal */}
       <Modal
         isOpen={Boolean(editingWord)}
-        onClose={() => setEditingWord(null)}
+        onClose={() => {
+          setIsEditWordDirty(false);
+          setEditingWord(null);
+        }}
         title="Edit Word"
         scrollable={false}
+        hasUnsavedChanges={isEditWordDirty}
       >
         {editingWord && (
           <WordForm
             key={editingWord.id}
             initialData={editingWord}
             onSubmit={handleSaveWordEdit}
-            onCancel={() => setEditingWord(null)}
+            onCancel={() => {
+              setIsEditWordDirty(false);
+              setEditingWord(null);
+            }}
+            onDirtyChange={setIsEditWordDirty}
           />
         )}
       </Modal>

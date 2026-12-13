@@ -119,6 +119,7 @@ export function Words() {
 
   // Modal states
   const [isWordFormOpen, setIsWordFormOpen] = useState(false);
+  const [isWordFormDirty, setIsWordFormDirty] = useState(false);
   const [editingWord, setEditingWord] = useState<WordWithState | undefined>();
 
   const [isPermanentDeleteWordOpen, setIsPermanentDeleteWordOpen] = useState(false);
@@ -126,6 +127,7 @@ export function Words() {
   const [isEmptyTrashOpen, setIsEmptyTrashOpen] = useState(false);
 
   const [isFolderFormOpen, setIsFolderFormOpen] = useState(false);
+  const [isFolderFormDirty, setIsFolderFormDirty] = useState(false);
   const [editingFolder, setEditingFolder] = useState<Folder | undefined>();
   const [isDeleteFolderOpen, setIsDeleteFolderOpen] = useState(false);
   const [deletingFolder, setDeletingFolder] = useState<Folder | undefined>();
@@ -306,11 +308,13 @@ export function Words() {
   // Word CRUD handlers
   const handleAddWordClick = () => {
     setEditingWord(undefined);
+    setIsWordFormDirty(false);
     setIsWordFormOpen(true);
   };
 
   const handleEditWordClick = (word: WordWithState) => {
     setEditingWord(word);
+    setIsWordFormDirty(false);
     setIsWordFormOpen(true);
   };
 
@@ -346,6 +350,7 @@ export function Words() {
       throw err;
     }
     if (!options?.keepOpen) {
+      setIsWordFormDirty(false);
       setIsWordFormOpen(false);
     }
     if (activeFolderId !== null) {
@@ -520,12 +525,14 @@ export function Words() {
   // Folder CRUD handlers
   const handleCreateFolderClick = () => {
     setEditingFolder(undefined);
+    setIsFolderFormDirty(false);
     setIsFolderFormOpen(true);
   };
 
   const handleEditFolderClick = (e: React.MouseEvent, folder: Folder) => {
     e.stopPropagation();
     setEditingFolder(folder);
+    setIsFolderFormDirty(false);
     setIsFolderFormOpen(true);
   };
 
@@ -548,6 +555,7 @@ export function Words() {
       toast.error(getErrorMessage(err, editingFolder ? 'Failed to update folder.' : 'Failed to create folder.'));
       throw err;
     }
+    setIsFolderFormDirty(false);
     setIsFolderFormOpen(false);
     setEditingFolder(undefined);
     fetchFolders();
@@ -737,29 +745,47 @@ export function Words() {
       {/* Word Form Modal */}
       <Modal
         isOpen={isWordFormOpen}
-        onClose={() => setIsWordFormOpen(false)}
+        onClose={() => {
+          setIsWordFormDirty(false);
+          setIsWordFormOpen(false);
+        }}
         title={editingWord ? 'Edit Word' : 'Add Word'}
         scrollable={false}
+        hasUnsavedChanges={isWordFormDirty}
       >
         <WordForm
           initialData={editingWord}
           folders={folders}
           onSubmit={handleWordFormSubmit}
-          onCancel={() => setIsWordFormOpen(false)}
+          onCancel={() => {
+            setIsWordFormDirty(false);
+            setIsWordFormOpen(false);
+          }}
           preSelectedFolderIds={!editingWord ? getPreSelectedFolderIds() : undefined}
+          onDirtyChange={setIsWordFormDirty}
         />
       </Modal>
 
       {/* Folder Form Modal */}
       <Modal
         isOpen={isFolderFormOpen}
-        onClose={() => { setIsFolderFormOpen(false); setEditingFolder(undefined); }}
+        onClose={() => {
+          setIsFolderFormDirty(false);
+          setIsFolderFormOpen(false);
+          setEditingFolder(undefined);
+        }}
         title={editingFolder ? 'Edit Folder' : 'New Folder'}
+        hasUnsavedChanges={isFolderFormDirty}
       >
         <FolderForm
           initialData={editingFolder}
           onSubmit={handleFolderFormSubmit}
-          onCancel={() => { setIsFolderFormOpen(false); setEditingFolder(undefined); }}
+          onCancel={() => {
+            setIsFolderFormDirty(false);
+            setIsFolderFormOpen(false);
+            setEditingFolder(undefined);
+          }}
+          onDirtyChange={setIsFolderFormDirty}
         />
       </Modal>
 
