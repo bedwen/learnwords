@@ -16,6 +16,7 @@ import {
   ReviewRating,
   Folder,
   FolderListResponse,
+  StudyFocus,
   StudyMode,
   StudySessionKind,
   FlashcardDirection,
@@ -129,6 +130,10 @@ export function Study({ folderId }: StudyProps = {}) {
     () => searchParams.get('folderId') || folderId || undefined
   );
   const cachedFolders = getCached<FolderListResponse>('folders_list');
+  const [folderSummary, setFolderSummary] = useState<FolderListResponse | null>(
+    cachedFolders ?? null
+  );
+  const [foldersLoaded, setFoldersLoaded] = useState<boolean>(Boolean(cachedFolders));
   const [folders, setFolders] = useState<Folder[]>(cachedFolders ? cachedFolders.folders : []);
   const [folderSwitcherOpen, setFolderSwitcherOpen] = useState(false);
   const switcherRef = useRef<HTMLDivElement>(null);
@@ -139,14 +144,18 @@ export function Study({ folderId }: StudyProps = {}) {
     setActiveFolderId(urlFolderId);
   }, [searchParams, folderId]);
 
-  // Load folders for the switcher and for word labels
+  // Load folders for the switcher, word labels, and empty-deck detection
   useEffect(() => {
     getFolders()
       .then((data) => {
+        setFolderSummary(data);
         setFolders(data.folders);
         setCached('folders_list', data);
       })
-      .catch(console.error);
+      .catch(console.error)
+      .finally(() => {
+        setFoldersLoaded(true);
+      });
   }, []);
 
   // Close switcher on click outside
@@ -267,6 +276,8 @@ export function Study({ folderId }: StudyProps = {}) {
 
   // Study mode: 'words' (default) or 'sentences'
   const currentMode: StudyMode = searchParams.get('mode') === 'sentences' ? 'sentences' : 'words';
+  const studyFocus: StudyFocus | undefined =
+    searchParams.get('focus') === 'difficult' ? 'difficult' : undefined;
 
   const performModeSwitch = useCallback(
     async (nextMode: StudyMode) => {
@@ -280,6 +291,7 @@ export function Study({ folderId }: StudyProps = {}) {
       setMissedWords([]);
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
+        next.delete('focus');
         if (nextMode === 'sentences') {
           next.set('mode', 'sentences');
         } else {
@@ -307,14 +319,20 @@ export function Study({ folderId }: StudyProps = {}) {
       await flushPendingReview();
       setRestoredSentenceAttempt(null);
       setLoading(true);
-      setSessionKind(practiceAll ? 'practice' : 'scheduled');
-      if (practiceAll) {
+      const isPracticeSession = practiceAll || studyFocus === 'difficult';
+      setSessionKind(isPracticeSession ? 'practice' : 'scheduled');
+      if (isPracticeSession) {
         setSessionReviews([]);
         setReDrillCounts({});
         setMissedWords([]);
       }
       try {
-        const data = await getStudyQueue(activeFolderId, currentMode, practiceAll === true);
+        const data = await getStudyQueue(
+          activeFolderId,
+          currentMode,
+          practiceAll === true,
+          studyFocus
+        );
         setQueue(data);
         setReDrillCounts({});
         setError(null);
@@ -324,7 +342,7 @@ export function Study({ folderId }: StudyProps = {}) {
         setLoading(false);
       }
     },
-    [activeFolderId, currentMode, flushPendingReview]
+    [activeFolderId, currentMode, studyFocus, flushPendingReview]
   );
 
   const handleDrillMissed = useCallback(
@@ -352,10 +370,14 @@ export function Study({ folderId }: StudyProps = {}) {
       fetchQueue(false);
       getFolders()
         .then((data) => {
+          setFolderSummary(data);
           setFolders(data.folders);
           setCached('folders_list', data);
         })
-        .catch(console.error);
+        .catch(console.error)
+        .finally(() => {
+          setFoldersLoaded(true);
+        });
     };
     window.addEventListener('learnwords:synced', handleSynced);
     return () => window.removeEventListener('learnwords:synced', handleSynced);
@@ -634,6 +656,7 @@ export function Study({ folderId }: StudyProps = {}) {
       setMissedWords([]);
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
+        next.delete('focus');
         if (fId) {
           next.set('folderId', fId);
         } else {
@@ -719,7 +742,24 @@ export function Study({ folderId }: StudyProps = {}) {
     </div>
   ) : null;
 
-  if (loading && queue.length === 0) {
+  const isActiveCollectionEmpty = (() => {
+    if (!folderSummary) return false;
+    const totalWords =
+      folderSummary.totalWordCount ??
+      folderSummary.folders.reduce((sum, f) => sum + f.wordCount, 0) +
+        folderSummary.ungroupedCount;
+    if (totalWords === 0) return true;
+    if (activeFolderId === 'ungrouped') {
+      return folderSummary.ungroupedCount === 0;
+    }
+    if (activeFolderId) {
+      const activeFolder = folderSummary.folders.find((f) => f.id === activeFolderId);
+      return activeFolder ? activeFolder.wordCount === 0 : false;
+    }
+    return false;
+  })();
+
+  if ((loading && queue.length === 0) || (queue.length === 0 && !foldersLoaded && !error)) {
     return (
       <>
         <div className="min-h-[100dvh] md:min-h-[calc(100vh-140px)] flex flex-col">
@@ -779,6 +819,8 @@ export function Study({ folderId }: StudyProps = {}) {
       );
     }
 
+    const isDifficultFocus = studyFocus === 'difficult';
+
     return (
       <>
         <div className="min-h-[100dvh] md:min-h-0 flex flex-col">
@@ -787,10 +829,31 @@ export function Study({ folderId }: StudyProps = {}) {
             mode={currentMode}
             folderName={activeFolderId ? getActiveFolderName() : undefined}
             isFolderFiltered={Boolean(activeFolderId)}
-            onPracticeAll={() => fetchQueue(true)}
-            onToggleMode={toggleMode}
+            isEmptyDeck={isActiveCollectionEmpty}
+            isDifficultFocus={isDifficultFocus}
+            onPracticeAll={
+              isActiveCollectionEmpty || isDifficultFocus ? undefined : () => fetchQueue(true)
+            }
+            onToggleMode={isActiveCollectionEmpty || isDifficultFocus ? undefined : toggleMode}
+            onClearFocus={
+              isDifficultFocus
+                ? () => {
+                    setSearchParams((prev) => {
+                      const next = new URLSearchParams(prev);
+                      next.delete('focus');
+                      return next;
+                    });
+                  }
+                : undefined
+            }
             onNavigateWords={() => {
               void navigateAfterFlush('/words');
+            }}
+            onNavigateData={() => {
+              void navigateAfterFlush('/data');
+            }}
+            onNavigateStatistics={() => {
+              void navigateAfterFlush('/statistics');
             }}
             onNavigateHome={() => {
               void navigateAfterFlush('/');
