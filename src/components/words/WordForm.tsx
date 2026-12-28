@@ -229,7 +229,10 @@ export function WordForm({
     <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-6 pb-5 flex flex-col gap-4">
         {error && (
-          <div className="p-3 bg-destructive/10 text-destructive border border-destructive/25 rounded-lg text-sm">
+          <div
+            role="alert"
+            className="p-3 bg-destructive/10 text-destructive border border-destructive/25 rounded-lg text-sm"
+          >
             {error}
           </div>
         )}
@@ -374,10 +377,10 @@ export function WordForm({
 
               {/* Folder selection */}
               {folders.length > 0 && (
-                <div className="flex flex-col gap-2">
-                  <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                <fieldset className="flex flex-col gap-2 border-0 p-0 m-0 min-w-0">
+                  <legend className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
                     Folders
-                  </label>
+                  </legend>
                   <div className="flex flex-wrap gap-2">
                     {folders.map((folder) => {
                       const isSelected = selectedFolderIds.includes(folder.id);
@@ -385,6 +388,7 @@ export function WordForm({
                         <button
                           key={folder.id}
                           type="button"
+                          aria-pressed={isSelected}
                           onClick={() => toggleFolder(folder.id)}
                           className={`inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[38px] px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors cursor-pointer touch-manipulation ${
                             isSelected
@@ -393,6 +397,7 @@ export function WordForm({
                           }`}
                         >
                           <span
+                            aria-hidden="true"
                             className="w-2.5 h-2.5 rounded-full flex-shrink-0"
                             style={{ backgroundColor: isSelected ? 'currentColor' : folder.color }}
                           />
@@ -402,7 +407,7 @@ export function WordForm({
                     })}
                   </div>
                   <p className="text-xs text-muted-foreground">Tap to toggle folder membership</p>
-                </div>
+                </fieldset>
               )}
             </div>
           )}

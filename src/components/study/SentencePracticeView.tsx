@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, useId } from 'react';
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -211,6 +211,7 @@ export function SentencePracticeView({
   const speechSupported = isSpeechSupported();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const cardBodyScrollRef = useRef<HTMLDivElement>(null);
+  const answerInputId = useId();
 
   const handleSpeak = useCallback(
     (target: 'prompt' | 'reference', text: string, lang: string | null) => {
@@ -659,7 +660,13 @@ export function SentencePracticeView({
         {/* Input Block */}
         {!isRevealed ? (
           <div className="pt-1">
+            <label htmlFor={answerInputId} className="sr-only">
+              {direction === 'sentence_to_translation'
+                ? 'Your translation of the sentence'
+                : 'Write the sentence from memory'}
+            </label>
             <textarea
+              id={answerInputId}
               ref={textareaRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
