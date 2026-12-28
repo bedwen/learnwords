@@ -22,7 +22,7 @@ export function AllWordsCard({ count, onClick }: AllWordsCardProps) {
       {/* Botanical primary accent strip */}
       <div
         aria-hidden="true"
-        className="absolute left-0 top-3.5 bottom-3.5 w-1 rounded-r-full bg-primary"
+        className="absolute left-1.5 top-4 bottom-4 w-1 rounded-full bg-primary"
       />
 
       <div className="pl-2.5 flex items-center gap-3.5 min-w-0">
@@ -33,7 +33,7 @@ export function AllWordsCard({ count, onClick }: AllWordsCardProps) {
           <BookOpen className="h-5 w-5" aria-hidden="true" />
         </div>
         <div className="min-w-0 space-y-0.5">
-          <h3 className="font-serif text-base font-medium text-foreground tracking-tight">
+          <h3 className="font-sans text-base font-semibold text-foreground">
             <button
               type="button"
               onClick={onClick}
@@ -67,7 +67,7 @@ export function FolderCard({ folder, onClick, onEdit, onDelete }: FolderCardProp
       {/* Subtle vertical color marker */}
       <div
         aria-hidden="true"
-        className="absolute left-0 top-3.5 bottom-3.5 w-1 rounded-r-full"
+        className="absolute left-1.5 top-4 bottom-4 w-1 rounded-full"
         style={{ backgroundColor: folder.color }}
       />
 
@@ -80,7 +80,7 @@ export function FolderCard({ folder, onClick, onEdit, onDelete }: FolderCardProp
           <FolderIcon className="h-5 w-5" style={{ color: folder.color }} aria-hidden="true" />
         </div>
         <div className="min-w-0 space-y-0.5">
-          <h3 className="font-serif text-base font-medium text-foreground tracking-tight line-clamp-1">
+          <h3 className="font-sans text-base font-semibold text-foreground line-clamp-1">
             <button
               type="button"
               onClick={onClick}
@@ -133,7 +133,7 @@ export function UngroupedCard({ count, onClick }: UngroupedCardProps) {
     <Card className="group relative border-dashed border-border bg-card/60 p-5 text-left transition-colors duration-150 hover:border-primary/45 overflow-hidden touch-manipulation">
       <div
         aria-hidden="true"
-        className="absolute left-0 top-3.5 bottom-3.5 w-1 rounded-r-full bg-muted-foreground/35"
+        className="absolute left-1.5 top-4 bottom-4 w-1 rounded-full bg-muted-foreground/35"
       />
 
       <div className="pl-2.5 flex items-center gap-3.5 min-w-0">
@@ -144,7 +144,7 @@ export function UngroupedCard({ count, onClick }: UngroupedCardProps) {
           <FolderArchive className="h-5 w-5" aria-hidden="true" />
         </div>
         <div className="min-w-0 space-y-0.5">
-          <h3 className="font-serif text-base font-medium text-muted-foreground tracking-tight">
+          <h3 className="font-sans text-base font-semibold text-muted-foreground">
             <button
               type="button"
               onClick={onClick}
@@ -175,7 +175,7 @@ export function TrashCard({ count, onClick }: TrashCardProps) {
     <Card className="group relative border-dashed border-border bg-card/60 p-5 text-left transition-colors duration-150 hover:border-destructive/45 overflow-hidden touch-manipulation">
       <div
         aria-hidden="true"
-        className={`absolute left-0 top-3.5 bottom-3.5 w-1 rounded-r-full transition-colors ${
+        className={`absolute left-1.5 top-4 bottom-4 w-1 rounded-full transition-colors ${
           count > 0 ? 'bg-destructive/60' : 'bg-muted-foreground/30'
         }`}
       />
@@ -190,7 +190,7 @@ export function TrashCard({ count, onClick }: TrashCardProps) {
           <Trash2 className="h-5 w-5" aria-hidden="true" />
         </div>
         <div className="min-w-0 space-y-0.5">
-          <h3 className="font-serif text-base font-medium text-foreground tracking-tight">
+          <h3 className="font-sans text-base font-semibold text-foreground">
             <button
               type="button"
               onClick={onClick}

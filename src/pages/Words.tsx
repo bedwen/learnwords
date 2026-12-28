@@ -593,7 +593,7 @@ export function Words() {
         {activeFolderId === null ? (
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 pb-4 border-b border-border">
             <div>
-              <h1 className="font-serif text-2xl sm:text-3xl font-medium tracking-tight text-foreground">
+              <h1 className="font-serif text-2xl sm:text-3xl font-medium text-foreground">
                 Vocabulary
               </h1>
               <p className="text-sm text-muted-foreground mt-1">
@@ -625,7 +625,7 @@ export function Words() {
               </Button>
               <div className="h-5 w-px bg-border hidden sm:block" />
               <div>
-                <h1 className="font-serif text-2xl sm:text-3xl font-medium tracking-tight text-foreground">
+                <h1 className="font-serif text-2xl sm:text-3xl font-medium text-foreground">
                   {activeFolderName}
                 </h1>
                 {isTrash && (

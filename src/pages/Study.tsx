@@ -1479,7 +1479,7 @@ export function Study({ folderId }: StudyProps = {}) {
                       <>
                         <h1
                           data-testid="flashcard-front-prompt"
-                          className="font-serif text-2xl sm:text-[26px] font-medium tracking-tight text-foreground break-words max-w-[420px] w-full leading-[1.35] select-text"
+                          className="font-serif text-2xl sm:text-[26px] font-medium text-foreground break-words max-w-[420px] w-full leading-[1.35] select-text"
                         >
                           {currentWord.meaning}
                         </h1>
@@ -1493,7 +1493,7 @@ export function Study({ folderId }: StudyProps = {}) {
                       <>
                         <h1
                           data-testid="flashcard-front-prompt"
-                          className="font-serif text-4xl sm:text-5xl font-medium tracking-tight text-foreground break-words w-full leading-tight select-text"
+                          className="font-serif text-4xl sm:text-5xl font-medium text-foreground break-words w-full leading-tight select-text"
                         >
                           {currentWord.word}
                         </h1>
@@ -1625,7 +1625,7 @@ export function Study({ folderId }: StudyProps = {}) {
                         <div className="text-center">
                           <p
                             data-testid="flashcard-back-answer"
-                            className="font-serif text-3xl sm:text-4xl font-medium tracking-tight text-foreground leading-tight break-words select-text"
+                            className="font-serif text-3xl sm:text-4xl font-medium text-foreground leading-tight break-words select-text"
                           >
                             {currentWord.word}
                           </p>

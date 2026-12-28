@@ -287,7 +287,7 @@ export function SessionSummary({
             <CheckCircle2 className="h-6 w-6" />
           </div>
           <div className="space-y-1">
-            <h2 className="font-serif text-2xl sm:text-[28px] leading-tight font-medium tracking-tight text-foreground">
+            <h2 className="font-serif text-2xl sm:text-[28px] leading-tight font-medium text-foreground">
               {isPractice ? 'Practice Complete' : 'Session Complete'}
             </h2>
             <p className="text-sm text-muted-foreground">

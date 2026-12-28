@@ -69,7 +69,7 @@ export function StudyEmptyState({
             </div>
 
             <div className="space-y-1.5">
-              <h2 className="font-serif text-2xl sm:text-[28px] leading-tight font-medium tracking-tight text-foreground">
+              <h2 className="font-serif text-2xl sm:text-[28px] leading-tight font-medium text-foreground">
                 No words to study yet
               </h2>
               <p className="text-sm text-muted-foreground leading-relaxed">
@@ -158,7 +158,7 @@ export function StudyEmptyState({
             </div>
 
             <div className="space-y-1.5">
-              <h2 className="font-serif text-2xl sm:text-[28px] leading-tight font-medium tracking-tight text-foreground">
+              <h2 className="font-serif text-2xl sm:text-[28px] leading-tight font-medium text-foreground">
                 No difficult words right now
               </h2>
               <p className="text-sm text-muted-foreground leading-relaxed">
@@ -274,7 +274,7 @@ export function StudyEmptyState({
           </div>
 
           <div className="space-y-1.5">
-            <h2 className="font-serif text-2xl sm:text-[28px] leading-tight font-medium tracking-tight text-foreground">
+            <h2 className="font-serif text-2xl sm:text-[28px] leading-tight font-medium text-foreground">
               {heading}
             </h2>
             <p className="text-sm text-muted-foreground leading-relaxed">

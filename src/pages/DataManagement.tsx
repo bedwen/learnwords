@@ -504,7 +504,7 @@ export function DataManagement() {
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <div className="pb-4 border-b border-border">
-        <h1 className="font-serif text-2xl sm:text-3xl font-medium tracking-tight text-foreground">
+        <h1 className="font-serif text-2xl sm:text-3xl font-medium text-foreground">
           Data &amp; Synchronization
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
