@@ -11,33 +11,14 @@ import foldersRouter from './routes/folders';
 import dataRouter from './routes/data';
 import { createSyncRouter } from './routes/sync';
 import {
+  ALLOWED_ORIGINS,
   createLanAuthMiddleware,
   createLanTokenManager,
-  isLoopbackAddress,
+  isTrustedLocalRequest,
   type LanTokenManager,
 } from './lanAuth';
 
-/**
- * Browser and Capacitor WebView origins allowed to call the API (see D018).
- * - 5173: Vite dev server
- * - 4173: Vite preview server (proxies /api to the backend)
- * - 3001: the API itself (same-origin)
- * - portless localhost / capacitor:// / ionic://: Capacitor Android/iOS WebViews
- */
-export const ALLOWED_ORIGINS: readonly string[] = [
-  'http://localhost:5173',
-  'http://127.0.0.1:5173',
-  'http://localhost:4173',
-  'http://127.0.0.1:4173',
-  'http://localhost:3001',
-  'http://127.0.0.1:3001',
-  'http://localhost',
-  'https://localhost',
-  'capacitor://localhost',
-  'ionic://localhost',
-  'http://127.0.0.1',
-  'https://127.0.0.1',
-];
+export { ALLOWED_ORIGINS, isTrustedLocalRequest };
 
 /** Routes that define their own, larger JSON body parser. */
 const CUSTOM_BODY_LIMIT_PATHS = new Set(['/api/data/import', '/api/sync']);
@@ -150,9 +131,6 @@ function isAllowedLanOrigin(origin: string, options: CreateAppOptions): boolean 
   const [, host, port] = match;
   if (!ALLOWED_LAN_PORTS.has(port)) return false;
 
-  if (RFC1918_IPV4_REGEX.test(host)) return true;
-  if (MDNS_HOST_REGEX.test(host)) return true;
-
   const lanIp = getLanIpAddress();
   return lanIp !== null && host === lanIp;
 }
@@ -251,7 +229,7 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
     limit: options.lanRateLimit?.limit ?? 100,
     standardHeaders: true,
     legacyHeaders: false,
-    skip: (req) => isLoopbackAddress(req.socket?.remoteAddress),
+    skip: (req) => isTrustedLocalRequest(req),
     message: { error: 'Too many requests, please try again later' },
   });
 

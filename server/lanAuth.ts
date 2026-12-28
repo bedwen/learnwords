@@ -10,6 +10,28 @@ const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost']);
 
 /**
+ * Browser and Capacitor WebView origins allowed to call the API (see D018).
+ * - 5173: Vite dev server
+ * - 4173: Vite preview server (proxies /api to the backend)
+ * - 3001: the API itself (same-origin)
+ * - portless localhost / capacitor:// / ionic://: Capacitor Android/iOS WebViews
+ */
+export const ALLOWED_ORIGINS: readonly string[] = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:4173',
+  'http://127.0.0.1:4173',
+  'http://localhost:3001',
+  'http://127.0.0.1:3001',
+  'http://localhost',
+  'https://localhost',
+  'capacitor://localhost',
+  'ionic://localhost',
+  'http://127.0.0.1',
+  'https://127.0.0.1',
+];
+
+/**
  * Allowed non-loopback sync endpoints (normalized: lowercase, no trailing slash).
  * Token rotation/management endpoints are intentionally excluded so only the local
  * desktop user on loopback can rotate or inspect the pairing token.
@@ -66,6 +88,26 @@ export function isLoopbackAddress(remoteAddress: string | undefined): boolean {
  */
 export function isLoopbackHost(host: string): boolean {
   return LOOPBACK_HOSTS.has(host.trim().toLowerCase());
+}
+
+/**
+ * Returns true only when the request arrived over a loopback TCP socket AND
+ * either omits the Origin header or presents a trusted local origin in ALLOWED_ORIGINS.
+ * Prevents cross-origin browser requests from non-local origins from inheriting
+ * loopback desktop privileges even when connecting to 127.0.0.1 / ::1.
+ */
+export function isTrustedLocalRequest(req: Pick<Request, 'socket' | 'headers'>): boolean {
+  if (!isLoopbackAddress(req.socket?.remoteAddress)) {
+    return false;
+  }
+  const origin = req.headers?.origin;
+  if (origin === undefined) {
+    return true;
+  }
+  if (typeof origin !== 'string') {
+    return false;
+  }
+  return ALLOWED_ORIGINS.includes(origin);
 }
 
 /**
@@ -188,9 +230,9 @@ export function createLanTokenManager(options: LanTokenManagerOptions = {}): Lan
  */
 export function createLanAuthMiddleware(tokenManager: LanTokenManager): RequestHandler {
   return function lanAuthGuard(req: Request, res: Response, next: NextFunction): void {
-    // Only trust the raw TCP socket remoteAddress — never X-Forwarded-For or proxy headers.
-    const remoteAddress = req.socket?.remoteAddress;
-    if (isLoopbackAddress(remoteAddress)) {
+    // Only trust local desktop requests: raw TCP socket must be loopback AND
+    // Origin (if present) must be in ALLOWED_ORIGINS — never X-Forwarded-For or proxy headers.
+    if (isTrustedLocalRequest(req)) {
       next();
       return;
     }
