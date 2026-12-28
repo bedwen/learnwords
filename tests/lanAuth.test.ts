@@ -13,6 +13,7 @@ import {
   createLanTokenManager,
   extractBearerToken,
   isLoopbackAddress,
+  isTrustedLocalRequest,
   verifyBearerToken,
 } from '../server/lanAuth';
 import { WordService } from '../server/services/words';
@@ -152,6 +153,65 @@ describe('LAN Pairing Token & Route Restrictions', () => {
       expect(verifyBearerToken('short', 'secret-token')).toBe(false);
       expect(verifyBearerToken('', 'secret-token')).toBe(false);
     });
+
+    it('isTrustedLocalRequest requires both loopback socket and absent or local Origin', () => {
+      expect(isTrustedLocalRequest(createMockReq({ path: '/api/sync/info', remoteAddress: '127.0.0.1' }))).toBe(true);
+      expect(
+        isTrustedLocalRequest(
+          createMockReq({
+            path: '/api/sync/info',
+            remoteAddress: '::1',
+            headers: { origin: 'http://localhost:5173' },
+          })
+        )
+      ).toBe(true);
+      expect(
+        isTrustedLocalRequest(
+          createMockReq({
+            path: '/api/sync/info',
+            remoteAddress: '::ffff:127.0.0.1',
+            headers: { origin: 'capacitor://localhost' },
+          })
+        )
+      ).toBe(true);
+
+      // Loopback socket with non-local Origin must NOT be trusted
+      for (const badOrigin of [
+        'http://192.168.99.99:5173',
+        'http://attacker.local:5173',
+        'https://evil.example.com',
+        'null',
+      ]) {
+        expect(
+          isTrustedLocalRequest(
+            createMockReq({
+              path: '/api/sync/info',
+              remoteAddress: '127.0.0.1',
+              headers: { origin: badOrigin },
+            })
+          )
+        ).toBe(false);
+      }
+
+      // Non-loopback socket must NOT be trusted even with absent or local Origin
+      expect(
+        isTrustedLocalRequest(
+          createMockReq({
+            path: '/api/sync/info',
+            remoteAddress: '192.168.1.42',
+          })
+        )
+      ).toBe(false);
+      expect(
+        isTrustedLocalRequest(
+          createMockReq({
+            path: '/api/sync/info',
+            remoteAddress: '192.168.1.42',
+            headers: { origin: 'http://localhost:5173' },
+          })
+        )
+      ).toBe(false);
+    });
   });
 
   describe('createLanAuthMiddleware unit tests', () => {
@@ -172,6 +232,44 @@ describe('LAN Pairing Token & Route Restrictions', () => {
           const { next } = runMiddleware(createMockReq({ method: 'POST', path: reqPath, remoteAddress: addr }));
           expect(next).toHaveBeenCalledTimes(1);
         }
+      }
+    });
+
+    it('does not bypass auth on loopback sockets when Origin is non-local', () => {
+      for (const origin of ['http://192.168.99.99:5173', 'http://attacker.local:5173', 'null']) {
+        const exportAttempt = runMiddleware(
+          createMockReq({
+            method: 'GET',
+            path: '/api/data/export',
+            remoteAddress: '127.0.0.1',
+            headers: { origin },
+          })
+        );
+        expect(exportAttempt.next).not.toHaveBeenCalled();
+        expect(exportAttempt.res.statusCode).toBe(403);
+
+        const rotateAttempt = runMiddleware(
+          createMockReq({
+            method: 'POST',
+            path: '/api/sync/token/rotate',
+            remoteAddress: '127.0.0.1',
+            headers: { origin, authorization: `Bearer ${VALID_TOKEN}` },
+          })
+        );
+        expect(rotateAttempt.next).not.toHaveBeenCalled();
+        expect(rotateAttempt.res.statusCode).toBe(403);
+
+        const infoAttempt = runMiddleware(
+          createMockReq({
+            method: 'GET',
+            path: '/api/sync/info',
+            remoteAddress: '127.0.0.1',
+            headers: { origin },
+          })
+        );
+        expect(infoAttempt.next).not.toHaveBeenCalled();
+        expect(infoAttempt.res.statusCode).toBe(401);
+        expect(JSON.stringify(infoAttempt.res.body)).not.toContain(VALID_TOKEN);
       }
     });
 
@@ -509,6 +607,185 @@ describe('LAN Pairing Token & Route Restrictions', () => {
         }
       } finally {
         await new Promise<void>((resolve) => limitedServer.close(() => resolve()));
+      }
+    });
+  });
+
+  describe('LAN mode CORS pinning & origin-aware loopback auth (lanMode: true)', () => {
+    let db: Database.Database;
+    let server: Server;
+    let port: number;
+    let tokenManager: ReturnType<typeof createLanTokenManager>;
+
+    beforeEach(async () => {
+      db = new Database(':memory:');
+      db.pragma('foreign_keys = ON');
+      initializeSchema(db);
+      globalThis.__TEST_DB__ = db;
+
+      WordService.createWord({ word: 'secret_vocab', meaning: 'private desktop entry', level: 'C1' });
+
+      const tokenPath = path.join(tempDir, 'lan-mode-token');
+      tokenManager = createLanTokenManager({ tokenFilePath: tokenPath });
+      const app = createApp({ allowLan: true, lanMode: true, tokenManager });
+
+      await new Promise<void>((resolve) => {
+        server = app.listen(0, '127.0.0.1', () => {
+          port = (server.address() as AddressInfo).port;
+          resolve();
+        });
+      });
+    });
+
+    afterEach(async () => {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      db.close();
+    });
+
+    it('blocks untrusted RFC 1918 and .local origins on loopback requests without leaking pairingToken or export data', async () => {
+      const hostLanIp = getLanIpAddress();
+      const untrustedRfc1918 = hostLanIp === '192.168.99.99' ? '192.168.99.98' : '192.168.99.99';
+      const untrustedOrigins = [
+        `http://${untrustedRfc1918}:5173`,
+        `http://${untrustedRfc1918}:3001`,
+        'http://10.254.254.99:4173',
+        'http://attacker.local:5173',
+        'http://peer-device.local:3001',
+      ];
+      const liveToken = tokenManager.getToken();
+
+      for (const origin of untrustedOrigins) {
+        const infoRes = await fetch(`http://127.0.0.1:${port}/api/sync/info`, {
+          headers: { Origin: origin },
+        });
+        expect(infoRes.status).toBe(403);
+        expect(infoRes.headers.get('access-control-allow-origin')).toBeNull();
+        const infoText = await infoRes.text();
+        expect(infoText).not.toContain(liveToken);
+        expect(infoText).not.toContain('pairingToken');
+
+        const exportRes = await fetch(`http://127.0.0.1:${port}/api/data/export`, {
+          headers: { Origin: origin },
+        });
+        expect(exportRes.status).toBe(403);
+        expect(exportRes.headers.get('access-control-allow-origin')).toBeNull();
+        const exportText = await exportRes.text();
+        expect(exportText).not.toContain('secret_vocab');
+        expect(exportText).not.toContain(liveToken);
+
+        const rotateRes = await fetch(`http://127.0.0.1:${port}/api/sync/token/rotate`, {
+          method: 'POST',
+          headers: { Origin: origin },
+        });
+        expect(rotateRes.status).toBe(403);
+        expect(rotateRes.headers.get('access-control-allow-origin')).toBeNull();
+        const rotateText = await rotateRes.text();
+        expect(rotateText).not.toContain(liveToken);
+        expect(tokenManager.getToken()).toBe(liveToken);
+      }
+    });
+
+    it('enforces non-local auth, token redaction, rotation block, and rate limiting even for explicitly allowed LAN origins on loopback', async () => {
+      const explicitLanOrigin = 'http://192.168.99.50:5173';
+      const liveToken = tokenManager.getToken();
+      const customApp = createApp({
+        allowLan: true,
+        lanMode: true,
+        allowedLanOrigins: [explicitLanOrigin],
+        tokenManager,
+        lanRateLimit: { windowMs: 60_000, limit: 3 },
+      });
+
+      let customServer!: Server;
+      let customPort!: number;
+      await new Promise<void>((resolve) => {
+        customServer = customApp.listen(0, '127.0.0.1', () => {
+          customPort = (customServer.address() as AddressInfo).port;
+          resolve();
+        });
+      });
+
+      try {
+        // 1. /api/data/export is forbidden even on loopback when Origin is non-local
+        const exportRes = await fetch(`http://127.0.0.1:${customPort}/api/data/export`, {
+          headers: { Origin: explicitLanOrigin },
+        });
+        expect(exportRes.status).toBe(403);
+        expect(await exportRes.text()).not.toContain('secret_vocab');
+
+        // 2. /api/sync/info without Bearer token returns 401 and does not leak pairingToken
+        const unauthInfoRes = await fetch(`http://127.0.0.1:${customPort}/api/sync/info`, {
+          headers: { Origin: explicitLanOrigin },
+        });
+        expect(unauthInfoRes.status).toBe(401);
+        expect(await unauthInfoRes.text()).not.toContain(liveToken);
+
+        // 3. /api/sync/info WITH valid Bearer token returns 200 but still redacts pairingToken
+        const authedInfoRes = await fetch(`http://127.0.0.1:${customPort}/api/sync/info`, {
+          headers: {
+            Origin: explicitLanOrigin,
+            Authorization: `Bearer ${liveToken}`,
+          },
+        });
+        expect(authedInfoRes.status).toBe(200);
+        const authedInfo = await authedInfoRes.json();
+        expect('pairingToken' in authedInfo).toBe(false);
+
+        // 4. 4th request from non-local Origin on loopback hits lanRateLimiter (429)
+        const throttledRes = await fetch(`http://127.0.0.1:${customPort}/api/sync/token/rotate`, {
+          method: 'POST',
+          headers: {
+            Origin: explicitLanOrigin,
+            Authorization: `Bearer ${liveToken}`,
+          },
+        });
+        expect(throttledRes.status).toBe(429);
+        expect(tokenManager.getToken()).toBe(liveToken);
+
+        // 5. Local desktop requests (no Origin or ALLOWED_ORIGINS) remain exempt and authorized
+        const localInfoRes = await fetch(`http://127.0.0.1:${customPort}/api/sync/info`, {
+          headers: { Origin: 'http://localhost:5173' },
+        });
+        expect(localInfoRes.status).toBe(200);
+        const localInfo = await localInfoRes.json();
+        expect(localInfo.pairingToken).toBe(liveToken);
+      } finally {
+        await new Promise<void>((resolve) => customServer.close(() => resolve()));
+      }
+    });
+
+    it('rejects /api/sync/token/rotate from an allowed LAN origin on loopback even with valid Bearer token', async () => {
+      const explicitLanOrigin = 'http://192.168.99.51:5173';
+      const liveToken = tokenManager.getToken();
+      const customApp = createApp({
+        allowLan: true,
+        lanMode: true,
+        allowedLanOrigins: [explicitLanOrigin],
+        tokenManager,
+      });
+
+      let customServer!: Server;
+      let customPort!: number;
+      await new Promise<void>((resolve) => {
+        customServer = customApp.listen(0, '127.0.0.1', () => {
+          customPort = (customServer.address() as AddressInfo).port;
+          resolve();
+        });
+      });
+
+      try {
+        const rotateRes = await fetch(`http://127.0.0.1:${customPort}/api/sync/token/rotate`, {
+          method: 'POST',
+          headers: {
+            Origin: explicitLanOrigin,
+            Authorization: `Bearer ${liveToken}`,
+          },
+        });
+        expect(rotateRes.status).toBe(403);
+        expect(await rotateRes.text()).not.toContain(liveToken);
+        expect(tokenManager.getToken()).toBe(liveToken);
+      } finally {
+        await new Promise<void>((resolve) => customServer.close(() => resolve()));
       }
     });
   });

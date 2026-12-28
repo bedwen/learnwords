@@ -8,7 +8,7 @@ import { WordService } from '../server/services/words';
 import { FolderService } from '../server/services/folders';
 import { StudyService } from '../server/services/study';
 import { LearningEngine } from '../src/learning/learningEngine';
-import { createApp } from '../server/app';
+import { createApp, getLanIpAddress } from '../server/app';
 import {
   LocalRepository,
   generateId,
@@ -908,20 +908,33 @@ describe('LAN Peer Sync & Smart Merge', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     });
 
-    it('allows CORS requests from valid RFC 1918 and .local origins on expected app ports', async () => {
-      const allowedLanOrigins = [
-        'http://192.168.1.150:5173',
-        'http://10.0.0.5:3001',
-        'http://172.16.0.10:4173',
+    it('rejects arbitrary RFC 1918 and .local origins and only allows the host LAN IP on expected app ports', async () => {
+      const hostLanIp = getLanIpAddress();
+      const untrustedRfc1918 = hostLanIp === '192.168.1.150' ? '192.168.1.151' : '192.168.1.150';
+      const rejectedLanOrigins = [
+        `http://${untrustedRfc1918}:5173`,
+        'http://10.254.254.5:3001',
+        'http://172.16.254.10:4173',
         'http://my-pc.local:3001',
       ];
 
-      for (const origin of allowedLanOrigins) {
-        const res = await fetch(`${baseUrl}/api/sync/bundle`, {
+      for (const origin of rejectedLanOrigins) {
+        const res = await fetch(`${baseUrl}/api/health`, {
           headers: { Origin: origin },
         });
-        expect(res.status).toBe(200);
-        expect(res.headers.get('access-control-allow-origin')).toBe(origin);
+        expect(res.status).toBe(403);
+        expect(res.headers.get('access-control-allow-origin')).toBeNull();
+      }
+
+      if (hostLanIp) {
+        for (const port of ['3001', '4173', '5173']) {
+          const hostOrigin = `http://${hostLanIp}:${port}`;
+          const res = await fetch(`${baseUrl}/api/health`, {
+            headers: { Origin: hostOrigin },
+          });
+          expect(res.status).toBe(200);
+          expect(res.headers.get('access-control-allow-origin')).toBe(hostOrigin);
+        }
       }
     });
 
@@ -945,31 +958,50 @@ describe('LAN Peer Sync & Smart Merge', () => {
     });
 
     it('excludes X-Confirm-Replace from LAN cross-origin preflight while allowing it for localhost', async () => {
-      const lanPreflight = await fetch(`${baseUrl}/api/data/import`, {
-        method: 'OPTIONS',
-        headers: {
-          Origin: 'http://192.168.1.150:5173',
-          'Access-Control-Request-Method': 'POST',
-          'Access-Control-Request-Headers': 'content-type,x-confirm-replace',
-        },
+      const allowedLanOrigin = 'http://192.168.1.150:5173';
+      const customApp = createApp({
+        lanMode: true,
+        allowedLanOrigins: [allowedLanOrigin],
       });
-      expect(lanPreflight.status).toBe(204);
-      expect(lanPreflight.headers.get('access-control-allow-origin')).toBe('http://192.168.1.150:5173');
-      const lanAllowedHeaders = (lanPreflight.headers.get('access-control-allow-headers') || '').toLowerCase();
-      expect(lanAllowedHeaders).toContain('content-type');
-      expect(lanAllowedHeaders).not.toContain('x-confirm-replace');
+      let customServer!: Server;
+      let customBaseUrl = '';
+      await new Promise<void>((resolve) => {
+        customServer = customApp.listen(0, '127.0.0.1', () => {
+          const port = (customServer.address() as AddressInfo).port;
+          customBaseUrl = `http://127.0.0.1:${port}`;
+          resolve();
+        });
+      });
 
-      const localPreflight = await fetch(`${baseUrl}/api/data/import`, {
-        method: 'OPTIONS',
-        headers: {
-          Origin: 'http://localhost:5173',
-          'Access-Control-Request-Method': 'POST',
-          'Access-Control-Request-Headers': 'content-type,x-confirm-replace',
-        },
-      });
-      expect(localPreflight.status).toBe(204);
-      const localAllowedHeaders = (localPreflight.headers.get('access-control-allow-headers') || '').toLowerCase();
-      expect(localAllowedHeaders).toContain('x-confirm-replace');
+      try {
+        const lanPreflight = await fetch(`${customBaseUrl}/api/data/import`, {
+          method: 'OPTIONS',
+          headers: {
+            Origin: allowedLanOrigin,
+            'Access-Control-Request-Method': 'POST',
+            'Access-Control-Request-Headers': 'content-type,x-confirm-replace',
+          },
+        });
+        expect(lanPreflight.status).toBe(204);
+        expect(lanPreflight.headers.get('access-control-allow-origin')).toBe(allowedLanOrigin);
+        const lanAllowedHeaders = (lanPreflight.headers.get('access-control-allow-headers') || '').toLowerCase();
+        expect(lanAllowedHeaders).toContain('content-type');
+        expect(lanAllowedHeaders).not.toContain('x-confirm-replace');
+
+        const localPreflight = await fetch(`${customBaseUrl}/api/data/import`, {
+          method: 'OPTIONS',
+          headers: {
+            Origin: 'http://localhost:5173',
+            'Access-Control-Request-Method': 'POST',
+            'Access-Control-Request-Headers': 'content-type,x-confirm-replace',
+          },
+        });
+        expect(localPreflight.status).toBe(204);
+        const localAllowedHeaders = (localPreflight.headers.get('access-control-allow-headers') || '').toLowerCase();
+        expect(localAllowedHeaders).toContain('x-confirm-replace');
+      } finally {
+        await new Promise<void>((resolve) => customServer.close(() => resolve()));
+      }
     });
 
     it('supports explicit allowedLanOrigins allowlist when configured', async () => {
