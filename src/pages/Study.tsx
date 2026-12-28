@@ -6,6 +6,7 @@ import {
   ArrowLeftRight,
   BookOpen,
   ChevronDown,
+  Keyboard,
   Languages,
   Volume2,
   Undo2,
@@ -53,6 +54,8 @@ import {
   saveFlashcardDirection,
 } from '../learning/flashcardDirection';
 import { isSpeechSupported, speakText, stopSpeech } from '../lib/speech';
+import { applyInert, useInert } from '../hooks/useInert';
+import { useStudyShortcutsPreference } from '../hooks/useStudyShortcutsPreference';
 import { useToast } from '../context/ToastContext';
 import { useBackButtonHandler } from '../context/BackButtonContext';
 import { Button } from '../components/ui/Button';
@@ -132,6 +135,7 @@ export function Study({ folderId }: StudyProps = {}) {
   );
   const [isRevealed, setIsRevealed] = useState(false);
   const [sentenceIsRevealed, setSentenceIsRevealed] = useState(false);
+  const { shortcutsEnabled, toggleShortcuts } = useStudyShortcutsPreference();
   const [submitting, setSubmitting] = useState(false);
   // When true, disables CSS transition so the next card resets cleanly
   const [isTransitioning, setIsTransitioning] = useState(false);
@@ -207,6 +211,39 @@ export function Study({ folderId }: StudyProps = {}) {
   const [folders, setFolders] = useState<Folder[]>(cachedFolders ? cachedFolders.folders : []);
   const [folderSwitcherOpen, setFolderSwitcherOpen] = useState(false);
   const switcherRef = useRef<HTMLDivElement>(null);
+  const folderSwitcherTriggerRef = useRef<HTMLButtonElement>(null);
+  const showAnswerButtonRef = useRef<HTMLButtonElement>(null);
+  const backFaceNodeRef = useRef<HTMLDivElement | null>(null);
+
+  const frontFace = useInert<HTMLDivElement>(isRevealed, (frontNode) => {
+    if (typeof document !== 'undefined' && frontNode.contains(document.activeElement)) {
+      const backNode = backFaceNodeRef.current;
+      if (backNode) {
+        applyInert(backNode, false);
+        backNode.focus({ preventScroll: true });
+      }
+    }
+  });
+
+  const backFace = useInert<HTMLDivElement>(!isRevealed, (backNode) => {
+    if (typeof document !== 'undefined' && backNode.contains(document.activeElement)) {
+      const showAnswerBtn = showAnswerButtonRef.current;
+      if (showAnswerBtn) {
+        showAnswerBtn.focus({ preventScroll: true });
+      } else if (frontFace.nodeRef.current) {
+        applyInert(frontFace.nodeRef.current, false);
+        frontFace.nodeRef.current.focus({ preventScroll: true });
+      }
+    }
+  });
+
+  const setBackFaceRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      backFaceNodeRef.current = node;
+      backFace.ref(node);
+    },
+    [backFace.ref]
+  );
 
   // Session pacing preference & popover
   const [newWordsLimit, setNewWordsLimit] = useState<NewWordsPerSessionPreset>(
@@ -643,6 +680,14 @@ export function Study({ folderId }: StudyProps = {}) {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (editingWord || leaveConfirmOpen) return;
 
+      if (e.key === 'Escape' && folderSwitcherOpen) {
+        e.preventDefault();
+        setFolderSwitcherOpen(false);
+        folderSwitcherTriggerRef.current?.focus();
+        return;
+      }
+      if (folderSwitcherOpen) return;
+
       if (e.key === 'Escape' && pacingPopoverOpen) {
         e.preventDefault();
         setPacingPopoverOpen(false);
@@ -687,6 +732,8 @@ export function Study({ folderId }: StudyProps = {}) {
         }
         return;
       }
+
+      if (!shortcutsEnabled) return;
 
       if (!e.ctrlKey && !e.metaKey && !e.altKey && queue.length > 0 && !loading) {
         const lower = e.key.toLowerCase();
@@ -749,7 +796,9 @@ export function Study({ folderId }: StudyProps = {}) {
     handleSpeak,
     editingWord,
     leaveConfirmOpen,
+    folderSwitcherOpen,
     pacingPopoverOpen,
+    shortcutsEnabled,
   ]);
 
   const getWordFolderLabels = (word: WordWithState): string => {
@@ -1033,27 +1082,32 @@ export function Study({ folderId }: StudyProps = {}) {
       <div
         className={`w-full ${stageMaxWidth} px-4 md:px-0 pt-[calc(0.5rem+env(safe-area-inset-top,0px))] md:pt-0 pb-2 md:pb-3 shrink-0`}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1 sm:gap-2 min-w-0">
             {/* Mobile-only quiet exit button */}
             <button
               type="button"
               onClick={() => handleRequestExit('exit-button')}
               aria-label="Exit study session"
-              className="md:hidden inline-flex items-center justify-center h-11 w-11 -ml-2 rounded-lg text-muted-foreground hover:text-foreground active:bg-secondary/70 transition-colors touch-manipulation shrink-0"
+              className="md:hidden inline-flex items-center justify-center h-11 w-11 -ml-3 rounded-lg text-muted-foreground hover:text-foreground active:bg-secondary/70 transition-colors touch-manipulation shrink-0"
             >
               <ArrowLeft className="h-5 w-5" />
             </button>
 
             {/* Folder Switcher */}
-            <div className="relative" ref={switcherRef}>
+            <div className="relative min-w-0" ref={switcherRef}>
               <button
+                ref={folderSwitcherTriggerRef}
                 type="button"
+                aria-expanded={folderSwitcherOpen}
+                aria-haspopup="menu"
+                aria-controls="study-folder-switcher-menu"
+                data-testid="folder-switcher-trigger"
                 onClick={() => {
                   setPacingPopoverOpen(false);
                   setFolderSwitcherOpen(!folderSwitcherOpen);
                 }}
-                className="inline-flex items-center gap-1.5 h-11 md:h-9 px-2.5 sm:px-3 rounded-lg text-xs font-medium bg-card hover:bg-secondary/60 border border-border transition-colors text-foreground cursor-pointer touch-manipulation max-w-[125px] sm:max-w-[220px]"
+                className="inline-flex items-center gap-1 sm:gap-1.5 h-11 md:h-9 px-2 sm:px-3 rounded-lg text-xs font-medium bg-card hover:bg-secondary/60 border border-border transition-colors text-foreground cursor-pointer touch-manipulation max-w-[100px] sm:max-w-[220px]"
               >
                 <FolderIcon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                 <span className="truncate">{getActiveFolderName()}</span>
@@ -1061,9 +1115,17 @@ export function Study({ folderId }: StudyProps = {}) {
               </button>
 
               {folderSwitcherOpen && (
-                <div className="absolute top-full mt-1.5 left-0 bg-card rounded-xl border border-border py-1.5 min-w-[210px] max-h-64 overflow-y-auto z-50">
+                <div
+                  id="study-folder-switcher-menu"
+                  role="menu"
+                  aria-label="Study folder"
+                  data-testid="folder-switcher-menu"
+                  className="absolute top-full mt-1.5 left-0 bg-card rounded-xl border border-border py-1.5 min-w-[210px] max-h-64 overflow-y-auto z-50"
+                >
                   <button
                     type="button"
+                    role="menuitemradio"
+                    aria-checked={!activeFolderId}
                     onClick={() => handleFolderSwitch(undefined)}
                     className={`w-full min-h-[44px] md:min-h-0 flex items-center text-left px-3.5 py-2 text-xs hover:bg-secondary/70 transition-colors cursor-pointer touch-manipulation ${
                       !activeFolderId ? 'text-foreground font-semibold bg-secondary/50' : 'text-muted-foreground'
@@ -1075,6 +1137,8 @@ export function Study({ folderId }: StudyProps = {}) {
                     <button
                       key={f.id}
                       type="button"
+                      role="menuitemradio"
+                      aria-checked={activeFolderId === f.id}
                       onClick={() => handleFolderSwitch(f.id)}
                       className={`w-full min-h-[44px] md:min-h-0 text-left px-3.5 py-2 text-xs hover:bg-secondary/70 transition-colors flex items-center gap-2 cursor-pointer touch-manipulation ${
                         activeFolderId === f.id ? 'text-foreground font-semibold bg-secondary/50' : 'text-muted-foreground'
@@ -1089,6 +1153,8 @@ export function Study({ folderId }: StudyProps = {}) {
                   ))}
                   <button
                     type="button"
+                    role="menuitemradio"
+                    aria-checked={activeFolderId === 'ungrouped'}
                     onClick={() => handleFolderSwitch('ungrouped')}
                     className={`w-full min-h-[44px] md:min-h-0 text-left px-3.5 py-2 text-xs hover:bg-secondary/70 transition-colors flex items-center gap-2 cursor-pointer touch-manipulation ${
                       activeFolderId === 'ungrouped' ? 'text-foreground font-semibold bg-secondary/50' : 'text-muted-foreground'
@@ -1119,6 +1185,28 @@ export function Study({ folderId }: StudyProps = {}) {
                   <span className="hidden sm:inline">Flashcards</span>
                 </>
               )}
+            </button>
+
+            {/* Keyboard Shortcuts Toggle */}
+            <button
+              type="button"
+              onClick={toggleShortcuts}
+              aria-pressed={shortcutsEnabled}
+              aria-label="Keyboard shortcuts"
+              title={
+                shortcutsEnabled
+                  ? 'Single-key shortcuts on (click to turn off)'
+                  : 'Single-key shortcuts off (click to turn on)'
+              }
+              data-testid="btn-toggle-shortcuts"
+              className={`inline-flex items-center justify-center gap-1.5 h-11 min-w-[44px] md:h-9 md:min-w-0 px-2.5 sm:px-3 rounded-lg text-xs font-medium border transition-colors cursor-pointer touch-manipulation shrink-0 ${
+                shortcutsEnabled
+                  ? 'bg-card border-primary/45 ring-1 ring-primary/10 text-primary hover:bg-secondary/60'
+                  : 'bg-card border-border text-muted-foreground hover:text-foreground hover:bg-secondary/60'
+              }`}
+            >
+              <Keyboard className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">Shortcuts</span>
             </button>
           </div>
 
@@ -1160,7 +1248,7 @@ export function Study({ folderId }: StudyProps = {}) {
                   setFolderSwitcherOpen(false);
                   setPacingPopoverOpen((prev) => !prev);
                 }}
-                className="inline-flex items-center gap-1.5 h-11 md:h-auto md:py-1 px-2.5 sm:px-3 rounded-full bg-secondary/80 hover:bg-secondary text-muted-foreground hover:text-foreground text-[11px] sm:text-xs font-medium tabular-nums whitespace-nowrap transition-colors cursor-pointer touch-manipulation"
+                className="inline-flex items-center gap-1 sm:gap-1.5 h-11 md:h-auto md:py-1 px-2 sm:px-3 rounded-full bg-secondary/80 hover:bg-secondary text-muted-foreground hover:text-foreground text-[11px] sm:text-xs font-medium tabular-nums whitespace-nowrap transition-colors cursor-pointer touch-manipulation"
               >
                 <span>
                   {dueInQueue} due · {newInQueue} new
@@ -1252,6 +1340,7 @@ export function Study({ folderId }: StudyProps = {}) {
             sessionKind={sessionKind}
             canRequeue={canRequeueCurrent}
             shortcutsDisabled={Boolean(editingWord || leaveConfirmOpen)}
+            characterShortcutsEnabled={shortcutsEnabled}
             onReview={handleRating}
             onSwitchToFlashcards={toggleMode}
             onRefreshQueue={() => fetchQueue(false)}
@@ -1358,8 +1447,11 @@ export function Study({ folderId }: StudyProps = {}) {
               >
                 {/* FRONT FACE — Serene, distraction-free recall cue */}
                 <div
+                  ref={frontFace.ref}
+                  aria-hidden={isRevealed}
+                  tabIndex={-1}
                   data-testid="flashcard-front"
-                  className="absolute inset-0 [-webkit-backface-visibility:hidden] [backface-visibility:hidden] [transform:rotateY(0deg)] bg-card rounded-2xl border border-border px-5 py-4 sm:px-10 sm:py-8 flex flex-col items-center justify-between text-center cursor-pointer select-none"
+                  className="absolute inset-0 [-webkit-backface-visibility:hidden] [backface-visibility:hidden] [transform:rotateY(0deg)] bg-card rounded-2xl border border-border px-5 py-4 sm:px-10 sm:py-8 flex flex-col items-center justify-between text-center cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   style={{ pointerEvents: isRevealed ? 'none' : 'auto' }}
                   onClick={() => setIsRevealed(true)}
                 >
@@ -1443,8 +1535,11 @@ export function Study({ folderId }: StudyProps = {}) {
 
                 {/* BACK FACE — Clean Editorial Meaning & Context */}
                 <div
+                  ref={setBackFaceRef}
+                  aria-hidden={!isRevealed}
+                  tabIndex={-1}
                   data-testid="flashcard-back"
-                  className="absolute inset-0 [-webkit-backface-visibility:hidden] [backface-visibility:hidden] [transform:rotateY(180deg)] bg-card rounded-2xl border border-border px-5 py-4 sm:px-10 sm:py-8 flex flex-col items-center text-center overflow-hidden"
+                  className="absolute inset-0 [-webkit-backface-visibility:hidden] [backface-visibility:hidden] [transform:rotateY(180deg)] bg-card rounded-2xl border border-border px-5 py-4 sm:px-10 sm:py-8 flex flex-col items-center text-center overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   style={{ pointerEvents: isRevealed ? 'auto' : 'none' }}
                 >
                   {/* Word Header */}
@@ -1606,6 +1701,7 @@ export function Study({ folderId }: StudyProps = {}) {
             {!isRevealed ? (
               <div className="flex flex-col items-center gap-2.5">
                 <Button
+                  ref={showAnswerButtonRef}
                   variant="primary"
                   size="lg"
                   onClick={() => setIsRevealed(true)}
@@ -1626,6 +1722,7 @@ export function Study({ folderId }: StudyProps = {}) {
                 sessionKind={sessionKind}
                 disabled={submitting}
                 onRate={handleRating}
+                showKeyboardHint={shortcutsEnabled}
               />
             )}
           </div>
