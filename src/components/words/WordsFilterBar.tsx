@@ -122,7 +122,7 @@ export function WordsFilterBar({
               className="text-xs text-muted-foreground hover:text-foreground shrink-0 md:h-10 px-2.5"
               title="Clear all filters"
             >
-              <X className="h-4 w-4 mr-1" />
+              <X className="h-4 w-4 mr-1" aria-hidden="true" />
               Reset
             </Button>
           )}

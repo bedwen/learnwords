@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, useId } from 'react';
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -65,6 +65,7 @@ export interface SentenceKeyContext {
   canShowMoreHints: boolean;
   isPracticeMode?: boolean;
   shortcutsDisabled?: boolean;
+  characterShortcutsEnabled?: boolean;
   speechSupported?: boolean;
 }
 
@@ -108,6 +109,10 @@ export function resolveSentenceKeyAction(
   }
 
   if (e.ctrlKey || e.metaKey || e.altKey) {
+    return null;
+  }
+
+  if (ctx.characterShortcutsEnabled === false) {
     return null;
   }
 
@@ -161,6 +166,7 @@ interface SentencePracticeViewProps {
   restoreRevealedKey?: number;
   restoredAttempt?: SentenceAttemptSnapshot | null;
   shortcutsDisabled?: boolean;
+  characterShortcutsEnabled?: boolean;
 }
 
 export function SentencePracticeView({
@@ -179,6 +185,7 @@ export function SentencePracticeView({
   restoreRevealedKey = 0,
   restoredAttempt = null,
   shortcutsDisabled = false,
+  characterShortcutsEnabled = true,
 }: SentencePracticeViewProps) {
   const [direction, setDirection] = useState<SentencePracticeDirection>(() => {
     try {
@@ -211,6 +218,7 @@ export function SentencePracticeView({
   const speechSupported = isSpeechSupported();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const cardBodyScrollRef = useRef<HTMLDivElement>(null);
+  const answerInputId = useId();
 
   const handleSpeak = useCallback(
     (target: 'prompt' | 'reference', text: string, lang: string | null) => {
@@ -341,6 +349,7 @@ export function SentencePracticeView({
         canShowMoreHints: hintLevel < hintSteps.length,
         isPracticeMode: isReDrill || sessionKind === 'practice',
         shortcutsDisabled,
+        characterShortcutsEnabled,
         speechSupported: isSpeechSupported(),
       });
 
@@ -397,6 +406,7 @@ export function SentencePracticeView({
     isReDrill,
     sessionKind,
     shortcutsDisabled,
+    characterShortcutsEnabled,
     onEditWord,
   ]);
 
@@ -491,15 +501,14 @@ export function SentencePracticeView({
 
         {/* Desktop segmented direction control */}
         <div
-          role="tablist"
-          aria-label="Practice direction"
+          role="group"
+          aria-label="Sentence practice direction"
           data-testid="sentence-direction-toggle"
           className="hidden md:inline-flex w-auto p-1 bg-secondary/70 rounded-xl border border-border text-xs font-medium"
         >
           <button
             type="button"
-            role="tab"
-            aria-selected={direction === 'sentence_to_translation'}
+            aria-pressed={direction === 'sentence_to_translation'}
             data-testid="btn-direction-sentence-to-translation"
             onClick={() => handleDirectionChange('sentence_to_translation')}
             className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer touch-manipulation ${
@@ -512,8 +521,7 @@ export function SentencePracticeView({
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={direction === 'translation_to_sentence'}
+            aria-pressed={direction === 'translation_to_sentence'}
             data-testid="btn-direction-translation-to-sentence"
             onClick={() => handleDirectionChange('translation_to_sentence')}
             className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer touch-manipulation ${
@@ -659,7 +667,13 @@ export function SentencePracticeView({
         {/* Input Block */}
         {!isRevealed ? (
           <div className="pt-1">
+            <label htmlFor={answerInputId} className="sr-only">
+              {direction === 'sentence_to_translation'
+                ? 'Your translation of the sentence'
+                : 'Write the sentence from memory'}
+            </label>
             <textarea
+              id={answerInputId}
               ref={textareaRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -865,6 +879,7 @@ export function SentencePracticeView({
             sessionKind={sessionKind}
             disabled={submitting}
             onRate={handleRatingSubmit}
+            showKeyboardHint={characterShortcutsEnabled}
           />
         )}
       </div>
