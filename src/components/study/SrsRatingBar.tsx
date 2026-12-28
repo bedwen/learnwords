@@ -111,9 +111,11 @@ export function SrsRatingBar({
               >
                 {subLabel}
               </span>
-              <span className="hidden md:inline text-[11px] opacity-65 leading-tight mt-0.5 font-mono">
-                {keyHint}
-              </span>
+              {showKeyboardHint && (
+                <span className="hidden md:inline text-[11px] opacity-65 leading-tight mt-0.5 font-mono">
+                  {keyHint}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -161,9 +163,11 @@ export function SrsRatingBar({
             >
               {previews[rating]}
             </span>
-            <span className="hidden md:inline text-[11px] opacity-65 leading-tight mt-0.5 font-mono">
-              {keyHint}
-            </span>
+            {showKeyboardHint && (
+              <span className="hidden md:inline text-[11px] opacity-65 leading-tight mt-0.5 font-mono">
+                {keyHint}
+              </span>
+            )}
           </button>
         ))}
       </div>
