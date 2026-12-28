@@ -106,7 +106,7 @@ export function WordsTable({
           <div className="mx-auto w-12 h-12 rounded-full bg-secondary flex items-center justify-center text-muted-foreground">
             {isTrash ? <Trash2 className="h-5 w-5" /> : <BookOpen className="h-5 w-5" />}
           </div>
-          <h3 className="font-serif text-lg font-medium text-foreground">
+          <h3 className="font-sans text-base font-semibold text-foreground">
             {isTrash ? 'Trash bin is empty' : 'No words found'}
           </h3>
           <p className="text-sm text-muted-foreground max-w-sm mx-auto">

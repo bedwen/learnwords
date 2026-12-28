@@ -66,7 +66,7 @@ export function Statistics() {
     <div className="max-w-5xl mx-auto space-y-6 sm:space-y-8">
       {/* Editorial Header */}
       <div className="pb-4 border-b border-border">
-        <h1 className="font-serif text-2xl sm:text-3xl font-medium tracking-tight text-foreground">
+        <h1 className="font-serif text-2xl sm:text-3xl font-medium text-foreground">
           Learning Statistics
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
@@ -130,7 +130,7 @@ export function Statistics() {
         {/* CEFR Level Breakdown */}
         <Card>
           <CardHeader className="pb-4">
-            <CardTitle className="font-serif text-lg font-medium">CEFR Level Distribution</CardTitle>
+            <CardTitle className="font-sans text-base font-semibold">CEFR Level Distribution</CardTitle>
             <CardDescription>Vocabulary across proficiency bands</CardDescription>
           </CardHeader>
           <CardContent className="space-y-1">
@@ -170,7 +170,7 @@ export function Statistics() {
         {/* Mastery Progression Status */}
         <Card>
           <CardHeader className="pb-4">
-            <CardTitle className="font-serif text-lg font-medium">Learning Stages</CardTitle>
+            <CardTitle className="font-sans text-base font-semibold">Learning Stages</CardTitle>
             <CardDescription>Distribution across spaced repetition maturity</CardDescription>
           </CardHeader>
           <CardContent className="space-y-1">
@@ -219,7 +219,7 @@ export function Statistics() {
         {/* Recent Reviews */}
         <Card>
           <CardHeader className="pb-3 border-b border-border">
-            <CardTitle className="font-serif text-lg font-medium">Recent Reviews</CardTitle>
+            <CardTitle className="font-sans text-base font-semibold">Recent Reviews</CardTitle>
             <CardDescription>Latest recall responses</CardDescription>
           </CardHeader>
           <CardContent className="p-0">
@@ -267,7 +267,7 @@ export function Statistics() {
         <Card>
           <CardHeader className="pb-3 border-b border-border flex flex-row items-start justify-between gap-3 space-y-0">
             <div className="space-y-1.5 min-w-0">
-              <CardTitle className="font-serif text-lg font-medium">Words Needing Practice</CardTitle>
+              <CardTitle className="font-sans text-base font-semibold">Words Needing Practice</CardTitle>
               <CardDescription>Vocabulary currently needing extra retrieval</CardDescription>
             </div>
             {stats.difficultWords.length > 0 && (

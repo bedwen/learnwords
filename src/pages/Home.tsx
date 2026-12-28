@@ -275,7 +275,7 @@ export function Home() {
           {/* Editorial Headline & Primary Action */}
           <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6">
             <div className="space-y-2.5 max-w-xl">
-              <h1 className="font-serif text-3xl sm:text-4xl font-medium tracking-tight text-foreground leading-[1.15] tabular-nums">
+              <h1 className="font-serif text-3xl sm:text-4xl font-medium text-foreground leading-[1.15] tabular-nums">
                 {isEmptyDeck ? (
                   'Start building your vocabulary'
                 ) : dueWords > 0 ? (
@@ -424,9 +424,9 @@ export function Home() {
           </div>
 
           {/* Inline Editorial Ledger (Replaces 4-Card SaaS KPI Ribbon) */}
-          <div className="grid grid-cols-3 gap-4 sm:gap-8 pt-6 border-t border-border">
-            <div className="space-y-1">
-              <p className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium">
+          <div className="grid grid-cols-3 gap-3 sm:gap-8 pt-6 border-t border-border">
+            <div className="space-y-1 min-w-0">
+              <p className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium whitespace-nowrap">
                 Dictionary
               </p>
               <p className="text-xl sm:text-2xl font-semibold text-foreground tabular-nums">
@@ -437,8 +437,8 @@ export function Home() {
               </p>
             </div>
 
-            <div className="space-y-1 border-l border-border pl-4 sm:pl-8">
-              <p className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium">
+            <div className="space-y-1 min-w-0 border-l border-border pl-3 sm:pl-8">
+              <p className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium whitespace-nowrap">
                 Mastered
               </p>
               {isEmptyDeck ? (
@@ -463,9 +463,9 @@ export function Home() {
               </p>
             </div>
 
-            <div className="space-y-1 border-l border-border pl-4 sm:pl-8">
-              <p className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium">
-                90-Day Rhythm
+            <div className="space-y-1 min-w-0 border-l border-border pl-3 sm:pl-8">
+              <p className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium whitespace-nowrap">
+                <span className="hidden sm:inline">90-Day </span>Rhythm
               </p>
               <p className="text-xl sm:text-2xl font-semibold text-foreground tabular-nums">
                 {activeDaysCount}
@@ -486,7 +486,7 @@ export function Home() {
           <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-border">
             <div className="flex items-center gap-2">
               <CalendarDays className="h-4 w-4 text-primary" />
-              <h2 id="study-rhythm-heading" className="font-serif text-lg font-medium text-foreground">
+              <h2 id="study-rhythm-heading" className="font-sans text-base font-semibold text-foreground">
                 Study Rhythm
               </h2>
               <span className="text-xs text-muted-foreground">Past 90 days</span>
@@ -627,7 +627,7 @@ export function Home() {
         {/* CEFR Proficiency Ledger */}
         <Card className="lg:col-span-5 p-5 sm:p-6 space-y-4">
           <div className="flex items-baseline justify-between gap-2 pb-3 border-b border-border">
-            <h2 className="font-serif text-lg font-medium text-foreground">
+            <h2 className="font-sans text-base font-semibold text-foreground">
               CEFR Progression
             </h2>
             <button

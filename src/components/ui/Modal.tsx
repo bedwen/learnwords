@@ -480,7 +480,7 @@ export function Modal({
           </div>
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <h2 id="modal-title" className="font-serif text-xl font-medium tracking-tight text-foreground">
+              <h2 id="modal-title" className="font-sans text-lg font-semibold text-foreground">
                 {title}
               </h2>
               {description && (
