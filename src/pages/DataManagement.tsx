@@ -862,6 +862,7 @@ export function DataManagement() {
 
                 <div className="space-y-3">
                   <Select
+                    aria-label="Folder to export as CSV"
                     value={selectedFolderId}
                     onChange={(e) => setSelectedFolderId(e.target.value)}
                     disabled={isExportingCsv}
@@ -1054,10 +1055,14 @@ export function DataManagement() {
           </div>
 
           <div className="space-y-2">
-            <label className="text-xs font-medium text-muted-foreground">
+            <label
+              htmlFor="restore-confirm-replace"
+              className="text-xs font-medium text-muted-foreground"
+            >
               Type <strong className="text-foreground">REPLACE</strong> to confirm:
             </label>
             <Input
+              id="restore-confirm-replace"
               value={confirmReplaceText}
               onChange={(e) => setConfirmReplaceText(e.target.value)}
               placeholder="REPLACE"
