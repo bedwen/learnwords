@@ -4,7 +4,7 @@ import { SyncService } from '../services/sync';
 import { getLanIpAddress } from '../app';
 import {
   createLanTokenManager,
-  isLoopbackAddress,
+  isTrustedLocalRequest,
   type LanTokenManager,
 } from '../lanAuth';
 
@@ -34,7 +34,7 @@ export function createSyncRouter(options: SyncRouterOptions = {}): Router {
       peerUrl: lanIp ? `http://${lanIp}:${port}` : null,
     };
 
-    if (isLoopbackAddress(req.socket?.remoteAddress)) {
+    if (isTrustedLocalRequest(req)) {
       payload.pairingToken = tokenManager.getToken();
     }
 
@@ -47,7 +47,7 @@ export function createSyncRouter(options: SyncRouterOptions = {}): Router {
    * Restricted strictly to local desktop (loopback) requests.
    */
   router.post('/token/rotate', (req, res) => {
-    if (!isLoopbackAddress(req.socket?.remoteAddress)) {
+    if (!isTrustedLocalRequest(req)) {
       return res.status(403).json({ error: 'Forbidden: token rotation is restricted to local desktop access' });
     }
     const pairingToken = tokenManager.rotateToken();
